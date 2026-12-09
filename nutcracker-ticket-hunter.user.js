@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ловец билетов на Щелкунчика
 // @namespace    local.bolshoi.ticket-hunter
-// @version      2.2.1
-// @description  Выбирает сеанс и цену, ждёт продажи и бронирует только два непосредственно соседних места без оплаты
+// @version      2.3.0
+// @description  Выбирает сеанс и цену, ждёт продажи и по штатным обновлениям схемы бронирует два непосредственно соседних места без оплаты
 // @author       perfectinn
 // @homepageURL  https://github.com/perfectinn/nutcracker-ticket-hunter
 // @supportURL   https://github.com/perfectinn/nutcracker-ticket-hunter/issues
@@ -19,7 +19,7 @@
 (async function () {
   'use strict';
 
-  if (window.__bolshoiHunter?.version === '2.2.1') {
+  if (window.__bolshoiHunter?.version === '2.3.0') {
     return;
   }
 
@@ -52,7 +52,9 @@
 
   const SALE_AT = Date.parse('2026-12-09T10:00:00+03:00');
   const STORAGE_KEY = 'bolshoiHunter:v4';
-  const POLL_MS = 700;
+  // Действие сайта, которое штатно обновляет схему мест.
+  const SEATS_ACTION = 'getTariffSeats';
+  const SEATS_STATE = 'openedShowSeats';
   const STOP_AFTER_MS = 15 * 60 * 1000;
 
   const SHOWS = [
@@ -206,7 +208,7 @@
   ].join(';');
 
   panel.innerHTML = `
-    <b>🎟 Ловец «Щелкунчика» 2.2.1</b>
+    <b>🎟 Ловец «Щелкунчика» 2.3.0</b>
 
     <label style="display:block;margin:8px 0 3px;color:#ddd">
       Дата и время:
@@ -308,7 +310,7 @@
   /* ==================== ДИАГНОСТИКА ==================== */
 
   const debug = window.__bolshoiHunter = {
-    version: '2.2.1',
+    version: '2.3.0',
     state: 'boot',
     running: false,
     error: null,
@@ -338,7 +340,7 @@
       getMaxPrice().toLocaleString('ru-RU') +
       ' ₽/билет';
 
-    console.log('[BTH 2.2.1]', text);
+    console.log('[BTH 2.3.0]', text);
   }
 
   /* ==================== СОСТОЯНИЕ ==================== */
@@ -352,9 +354,30 @@
   let vm = null;
   let store = null;
 
+  // Отписки от store.subscribeAction / store.watch и таймер дедлайна.
+  let unsubscribers = [];
+  let deadlineTimer = null;
+
+  function unsubscribeAll() {
+    for (const unsubscribe of unsubscribers) {
+      try {
+        unsubscribe();
+      } catch (error) {
+        // Не критично.
+      }
+    }
+
+    unsubscribers = [];
+
+    clearTimeout(deadlineTimer);
+    deadlineTimer = null;
+  }
+
   function cancel() {
     runId++;
     debug.running = false;
+
+    unsubscribeAll();
 
     clearTimeout(timer);
     timer = null;
@@ -561,18 +584,6 @@
     );
   }
 
-  function cartHasTicket(cart, seat) {
-    return (
-      Array.isArray(cart) &&
-      cart.some((ticket) => {
-        return (
-          String(ticketId(ticket)) ===
-          String(ticketId(seat))
-        );
-      })
-    );
-  }
-
   async function lockSeat(
     seat,
     targetShowId,
@@ -618,28 +629,26 @@
         return false;
       }
 
-      if (
-        (status >= 200 && status < 300) ||
-        result === true
-      ) {
-        return true;
+      // Корзину во время поиска не запрашиваем.
+      // Штатное действие сайта завершилось без ошибки
+      // и без явного отказа — считаем место захваченным.
+      return true;
+    } catch (error) {
+      // Запрос мог выполниться, несмотря на ошибку.
+      // Корзину не проверяем, поэтому на всякий случай
+      // освобождаем место, чтобы не оставить «висящую» бронь.
+      try {
+        await store.dispatch(
+          'unlockSeats',
+          {
+            ticketIds: [ticketId(seat)],
+          }
+        );
+      } catch (unlockError) {
+        // Не критично.
       }
 
-      // Не считаем undefined успешным ответом:
-      // дополнительно проверяем корзину.
-      const cart = await api(
-        '/api/v1/client/checkout'
-      );
-
-      return cartHasTicket(cart, seat);
-    } catch (error) {
-      // Запрос мог выполниться,
-      // несмотря на ошибку чтения ответа.
-      const cart = await api(
-        '/api/v1/client/checkout'
-      );
-
-      return cartHasTicket(cart, seat);
+      return false;
     }
   }
 
@@ -761,7 +770,21 @@
     }
 
     // Переход выполняется только ПОСЛЕ успешной брони.
-    location.assign('/checkout');
+    goToCheckout();
+  }
+
+  // Открывает корзину через Vue Router, без полной перезагрузки страницы.
+  function goToCheckout() {
+    const vm = document.querySelector('#app')?.__vue__;
+
+    if (vm && vm.$router && vm.$route.path !== '/checkout') {
+      vm.$router.push('/checkout').catch(() => {
+        window.location.replace('/checkout');
+      });
+      return;
+    }
+
+    window.location.replace('/checkout');
   }
 
   /* ==================== ОЖИДАНИЕ ПРОДАЖ ==================== */
@@ -868,6 +891,166 @@
     });
   }
 
+  /* ==================== ДАННЫЕ СХЕМЫ ИЗ VUEX ==================== */
+
+  function asSeatList(value) {
+    if (Array.isArray(value)) {
+      return value;
+    }
+
+    if (value && typeof value === 'object') {
+      if (Array.isArray(value.seats)) {
+        return value.seats;
+      }
+
+      if (Array.isArray(value.data)) {
+        return value.data;
+      }
+
+      return Object.values(value).filter((item) => {
+        return (
+          item &&
+          typeof item === 'object' &&
+          'seatId' in item
+        );
+      });
+    }
+
+    return null;
+  }
+
+  // Ищет openedShowSeats в геттерах, корневом состоянии и модулях Vuex.
+  function readOpenedSeats() {
+    if (!store) {
+      return null;
+    }
+
+    try {
+      const getters = store.getters || {};
+
+      for (const key of Object.keys(getters)) {
+        if (
+          key === SEATS_STATE ||
+          key.endsWith('/' + SEATS_STATE)
+        ) {
+          const list = asSeatList(getters[key]);
+
+          if (list) {
+            return list;
+          }
+        }
+      }
+    } catch (error) {
+      // Переходим к состоянию.
+    }
+
+    const state = store.state || {};
+
+    if (SEATS_STATE in state) {
+      return asSeatList(state[SEATS_STATE]);
+    }
+
+    for (const module of Object.values(state)) {
+      if (
+        module &&
+        typeof module === 'object' &&
+        SEATS_STATE in module
+      ) {
+        return asSeatList(module[SEATS_STATE]);
+      }
+    }
+
+    return null;
+  }
+
+  function isSeatsAction(type) {
+    return (
+      type === SEATS_ACTION ||
+      String(type).endsWith('/' + SEATS_ACTION)
+    );
+  }
+
+  function payloadValue(payload, keys) {
+    if (!payload || typeof payload !== 'object') {
+      return null;
+    }
+
+    const sources = [
+      payload,
+      payload.params,
+      payload.requestData,
+      payload.data,
+    ];
+
+    for (const source of sources) {
+      if (!source || typeof source !== 'object') {
+        continue;
+      }
+
+      for (const key of keys) {
+        if (source[key] != null) {
+          return source[key];
+        }
+      }
+    }
+
+    return null;
+  }
+
+  // true — обновление относится к целевому сеансу и тарифу,
+  // false — точно к другому, null — определить нельзя.
+  function updateMatchesTarget(
+    payload,
+    targetShowId,
+    tariffId
+  ) {
+    const payloadShow = payloadValue(
+      payload,
+      ['showId', 'show_id', 'id']
+    );
+
+    const payloadTariff = payloadValue(
+      payload,
+      ['tariffId', 'tariff_id']
+    );
+
+    if (
+      payloadTariff != null &&
+      String(payloadTariff) !== String(tariffId)
+    ) {
+      return false;
+    }
+
+    if (payloadShow != null) {
+      return (
+        String(payloadShow) ===
+        String(targetShowId)
+      );
+    }
+
+    const params = Object.values(
+      vm?.$route?.params || {}
+    ).map(String);
+
+    if (params.length) {
+      return params.includes(
+        String(targetShowId)
+      );
+    }
+
+    return null;
+  }
+
+  function supportsActionHooks() {
+    try {
+      return /\bbefore\b/.test(
+        String(store.subscribeAction)
+      );
+    } catch (error) {
+      return false;
+    }
+  }
+
   /* ==================== ОСНОВНОЙ ЦИКЛ ==================== */
 
   async function hunt(
@@ -878,6 +1061,8 @@
     let target = null;
     let lastProblem = '';
 
+    // Список сеансов запрашиваем, пока не найдём нужный.
+    // Схему мест сами НЕ запрашиваем.
     while (
       !target &&
       debug.running &&
@@ -943,13 +1128,6 @@
     const targetShowId = target.showId;
     debug.lastShowId = targetShowId;
 
-    log(
-      'Сеанс найден: ' +
-      targetShowId +
-      '\nИщу непосредственно соседние места ' +
-      'без перезагрузки страницы…'
-    );
-
     const details = await api(
       '/api/v1/client/shows/' +
       targetShowId
@@ -975,108 +1153,143 @@
       );
     }
 
-    while (
-      debug.running &&
-      currentRunId === runId &&
-      Date.now() < deadline
+    if (
+      !debug.running ||
+      currentRunId !== runId
     ) {
-      try {
-        const cart = await api(
-          '/api/v1/client/checkout'
+      return;
+    }
+
+    const waitingText =
+      'Сеанс найден: ' + targetShowId +
+      '\nОткройте схему зала этого сеанса.' +
+      '\nЖду штатного обновления мест от сайта…';
+
+    log(waitingText);
+
+    // Ждём завершения: успех, остановка, ошибка или дедлайн.
+    await new Promise((resolve, reject) => {
+      let booking = false;
+      let pending = null;
+      let lastPayload = null;
+      let updates = 0;
+      let settled = false;
+
+      const alive = () => {
+        return (
+          !settled &&
+          debug.running &&
+          currentRunId === runId
         );
+      };
 
-        const existing = Array.isArray(cart)
-          ? cart.filter((ticket) => {
-              return (
-                String(showId(ticket)) ===
-                String(targetShowId)
-              );
-            })
-          : [];
+      const done = (error) => {
+        if (settled) return;
 
-        if (existing.length >= 2) {
-          await finish(
-            existing,
-            targetShowId,
-            selectedShow
-          );
+        settled = true;
+        unsubscribeAll();
+
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      };
+
+      // Остановка через cancel() снимает подписки;
+      // проверяем это и завершаем ожидание.
+      const aliveCheck = setInterval(() => {
+        if (
+          !debug.running ||
+          currentRunId !== runId
+        ) {
+          clearInterval(aliveCheck);
+          done();
+        }
+      }, 500);
+
+      unsubscribers.push(() => {
+        clearInterval(aliveCheck);
+      });
+
+      deadlineTimer = setTimeout(() => {
+        if (!alive()) return;
+
+        if (booking) {
+          // Даём текущей попытке завершиться.
+          pending = null;
+
+          const waitBooking = setInterval(() => {
+            if (!booking || !alive()) {
+              clearInterval(waitBooking);
+
+              if (alive()) {
+                done(new Error(
+                  'Не удалось забронировать ' +
+                  'непосредственно соседнюю пару ' +
+                  'за 15 минут. ' + lastProblem
+                ));
+              }
+            }
+          }, 200);
 
           return;
         }
 
-        const seats = await api(
-          '/api/v1/client/shows/' +
-          targetShowId +
-          '/tariffs/' +
-          tariff.tariffId +
-          '/seats'
+        done(new Error(
+          'Не удалось забронировать ' +
+          'непосредственно соседнюю пару ' +
+          'за 15 минут. ' +
+          (updates
+            ? lastProblem
+            : 'Сайт ни разу не обновил схему мест: ' +
+              'откройте схему зала выбранного сеанса.')
+        ));
+      }, Math.max(0, deadline - Date.now()));
+
+      async function tryBook(payload) {
+        // Пока идёт попытка брони, новую не начинаем,
+        // а запоминаем последнее обновление.
+        if (booking) {
+          pending = { payload };
+          return;
+        }
+
+        if (!alive()) return;
+
+        const matches = updateMatchesTarget(
+          payload,
+          targetShowId,
+          tariff.tariffId
         );
 
-        // Цена считывается заново при каждой проверке.
-        const limit = getMaxPrice();
+        if (matches === false) {
+          return;
+        }
 
-        const free = seats.filter((seat) => {
-          return isFreeSeat(seat, limit);
-        });
+        const seats = readOpenedSeats();
 
-        let pairs = [];
-        let existingBase = null;
+        if (!Array.isArray(seats)) {
+          log(
+            waitingText +
+            '\nСхема мест в хранилище сайта не найдена.'
+          );
+          return;
+        }
 
-        if (existing.length === 1) {
-          const ticket = existing[0];
+        booking = true;
 
-          existingBase =
-            seats.find((seat) => {
-              return (
-                String(ticketId(seat)) ===
-                String(ticketId(ticket))
-              );
-            }) ||
-            seats.find((seat) => {
-              return (
-                String(seat.seatId) ===
-                String(
-                  ticket.seatId ??
-                  ticket.seat_id
-                )
-              );
-            }) ||
-            ticket;
+        try {
+          const limit = getMaxPrice();
 
-          pairs = free
-            .filter((seat) => {
-              return adjacent(
-                existingBase,
-                seat
-              );
-            })
-            .map((seat) => ({
-              lock: [seat],
-              finalSeats: [
-                existingBase,
-                seat,
-              ],
-              sum:
-                Number(
-                  existingBase.ticketPrice || 0
-                ) +
-                Number(seat.ticketPrice || 0),
-              distance: seatDistance(
-                existingBase,
-                seat
-              ),
-            }));
-        } else {
-          for (
-            let i = 0;
-            i < free.length;
-            i++
-          ) {
-            for (
-              let j = i + 1;
-              j < free.length;
-              j++
-            ) {
+          const free = seats.filter((seat) => {
+            return isFreeSeat(seat, limit);
+          });
+
+          const pairs = [];
+
+          for (let i = 0; i < free.length; i++) {
+            for (let j = i + 1; j < free.length; j++) {
               const a = free[i];
               const b = free[j];
 
@@ -1085,8 +1298,7 @@
               }
 
               pairs.push({
-                lock: [a, b],
-                finalSeats: [a, b],
+                seats: [a, b],
                 sum:
                   Number(a.ticketPrice) +
                   Number(b.ticketPrice),
@@ -1094,127 +1306,153 @@
               });
             }
           }
-        }
 
-        pairs.sort((a, b) => {
-          return (
-            b.sum - a.sum ||
-            a.distance - b.distance
+          pairs.sort((a, b) => {
+            return (
+              b.sum - a.sum ||
+              a.distance - b.distance
+            );
+          });
+
+          debug.lastCheckAt =
+            new Date().toISOString();
+
+          debug.freeCount = free.length;
+          debug.pairCount = pairs.length;
+
+          log(
+            'Сеанс: ' + targetShowId +
+            '\nЛимит: ' + limit + ' ₽/билет' +
+            '\nОбновлений схемы от сайта: ' + updates +
+            '\nСвободных мест в бюджете: ' + free.length +
+            '\nНепосредственно соседних пар: ' + pairs.length +
+            '\nОбновлено: ' +
+            new Date().toLocaleTimeString('ru-RU')
           );
-        });
 
-        debug.lastCheckAt =
-          new Date().toISOString();
+          for (const pair of pairs.slice(0, 20)) {
+            const capturedNow = [];
+            let complete = true;
 
-        debug.freeCount = free.length;
-        debug.pairCount = pairs.length;
+            for (const seat of pair.seats) {
+              if (!alive()) {
+                if (capturedNow.length) {
+                  await releaseSeats(capturedNow);
+                }
 
-        log(
-          'Лимит: ' +
-          limit +
-          ' ₽/билет' +
-          '\nСвободных мест в бюджете: ' +
-          free.length +
-          '\nНепосредственно соседних пар: ' +
-          pairs.length +
-          '\nПроверено: ' +
-          new Date().toLocaleTimeString('ru-RU')
-        );
+                return;
+              }
 
-        for (
-          const pair of pairs.slice(0, 20)
-        ) {
-          const capturedNow = [];
-          let complete = true;
+              const locked = await lockSeat(
+                seat,
+                targetShowId,
+                tariff.tariffId
+              );
 
-          for (const seat of pair.lock) {
-            if (
-              !debug.running ||
-              currentRunId !== runId
-            ) {
+              if (!locked) {
+                complete = false;
+                break;
+              }
+
+              held.push(seat);
+              capturedNow.push(seat);
+
+              await store.dispatch(
+                'setSeatState',
+                {
+                  seatId: seat.seatId,
+                  state: 'selected',
+                }
+              ).catch(() => {});
+            }
+
+            if (complete) {
+              settled = true;
+              unsubscribeAll();
+
+              await finish(
+                pair.seats,
+                targetShowId,
+                selectedShow
+              );
+
+              resolve();
               return;
             }
 
-            const locked = await lockSeat(
-              seat,
-              targetShowId,
-              tariff.tariffId
-            );
-
-            if (!locked) {
-              complete = false;
-              break;
+            // Второе место не удалось захватить —
+            // освобождаем первое из этой попытки.
+            if (capturedNow.length) {
+              await releaseSeats(capturedNow);
             }
-
-            held.push(seat);
-            capturedNow.push(seat);
-
-            await store.dispatch(
-              'setSeatState',
-              {
-                seatId: seat.seatId,
-                state: 'selected',
-              }
-            ).catch(() => {});
           }
+        } catch (error) {
+          lastProblem = error.message;
 
-          if (complete) {
-            await finish(
-              pair.finalSeats,
-              targetShowId,
-              selectedShow
-            );
-
-            return;
-          }
-
-          // Если второе место не удалось захватить,
-          // освобождаем первое из этой попытки.
-          if (capturedNow.length) {
-            await releaseSeats(capturedNow);
-          }
-
-          if (
-            existingBase &&
-            held.some((seat) => {
-              return (
-                String(ticketId(seat)) ===
-                String(ticketId(existingBase))
-              );
-            })
-          ) {
-            await releaseSeats([
-              existingBase,
-            ]);
-
-            break;
-          }
+          log(
+            'Продолжаю: ' + error.message,
+            'waiting',
+            error
+          );
+        } finally {
+          booking = false;
         }
-      } catch (error) {
-        lastProblem = error.message;
 
-        log(
-          'Продолжаю: ' +
-          error.message,
-          'waiting',
-          error
+        // Если за время попытки пришло новое обновление,
+        // обрабатываем его один раз.
+        if (pending && alive()) {
+          const next = pending;
+          pending = null;
+          await tryBook(next.payload);
+        }
+      }
+
+      const onSeatsUpdated = (payload) => {
+        if (!alive()) return;
+
+        updates++;
+        tryBook(payload).catch((error) => {
+          lastProblem = error.message;
+        });
+      };
+
+      // Подписка на штатное действие сайта getTariffSeats.
+      if (supportsActionHooks()) {
+        unsubscribers.push(
+          store.subscribeAction({
+            after: (action) => {
+              if (isSeatsAction(action.type)) {
+                onSeatsUpdated(action.payload);
+              }
+            },
+          })
+        );
+      } else {
+        // Старый Vuex без хука after: запоминаем параметры
+        // запроса и реагируем на изменение openedShowSeats.
+        unsubscribers.push(
+          store.subscribeAction((action) => {
+            if (isSeatsAction(action.type)) {
+              lastPayload = action.payload;
+            }
+          })
+        );
+
+        unsubscribers.push(
+          store.watch(
+            () => readOpenedSeats(),
+            () => onSeatsUpdated(lastPayload)
+          )
         );
       }
 
-      await sleep(POLL_MS);
-    }
-
-    if (
-      debug.running &&
-      currentRunId === runId
-    ) {
-      throw new Error(
-        'Не удалось забронировать ' +
-        'непосредственно соседнюю пару ' +
-        'за 15 минут. ' +
-        lastProblem
-      );
-    }
+      // Схема уже может быть загружена — проверяем её сразу.
+      if (Array.isArray(readOpenedSeats())) {
+        tryBook(null).catch((error) => {
+          lastProblem = error.message;
+        });
+      }
+    });
   }
 
   /* ==================== ЗАПУСК И ОСТАНОВКА ==================== */
