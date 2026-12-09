@@ -1,0 +1,10 @@
+{
+  "name": "bolshoi-ticket-hunter",
+  "version": "2.0.0",
+  "description": "Userscript for selecting a Nutcracker performance and booking two adjacent Bolshoi Theatre tickets without automatic payment",
+  "private": true,
+  "scripts": {
+    "check": "node --check bolshoi-ticket-hunter.user.js"
+  },
+  "license": "MIT"
+}

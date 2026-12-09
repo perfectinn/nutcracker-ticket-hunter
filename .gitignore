@@ -1,0 +1,19 @@
+# Операционные системы
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Редакторы
+.idea/
+.vscode/
+*.sublime-workspace
+
+# Логи и временные файлы
+*.log
+*.tmp
+*.temp
+
+# На случай дальнейшей разработки
+node_modules/
+coverage/
+dist/
