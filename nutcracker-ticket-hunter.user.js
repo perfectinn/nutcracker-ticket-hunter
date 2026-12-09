@@ -1,8 +1,13 @@
 // ==UserScript==
-// @name         Большой театр: ловец билетов
+// @name         Ловец билетов на Щелкунчика
 // @namespace    local.bolshoi.ticket-hunter
-// @version      2.0.0
-// @description  Ждёт продажи выбранного сеанса и бронирует два соседних места без оплаты
+// @version      2.0.1
+// @description  Ждёт продажи выбранного сеанса «Щелкунчика» в Большом театре и бронирует два соседних места без оплаты
+// @author       perfectinn
+// @homepageURL  https://github.com/perfectinn/nutcracker-ticket-hunter
+// @supportURL   https://github.com/perfectinn/nutcracker-ticket-hunter/issues
+// @downloadURL  https://raw.githubusercontent.com/perfectinn/nutcracker-ticket-hunter/main/nutcracker-ticket-hunter.user.js
+// @updateURL    https://raw.githubusercontent.com/perfectinn/nutcracker-ticket-hunter/main/nutcracker-ticket-hunter.user.js
 // @match        https://ticket.bolshoi.ru/*
 // @run-at       document-idle
 // @grant        none

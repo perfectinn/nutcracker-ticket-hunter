@@ -1,10 +1,26 @@
 {
-  "name": "bolshoi-ticket-hunter",
-  "version": "2.0.0",
-  "description": "Userscript for selecting a Nutcracker performance and booking two adjacent Bolshoi Theatre tickets without automatic payment",
+  "name": "nutcracker-ticket-hunter",
+  "version": "2.0.1",
+  "description": "Ловец билетов на «Щелкунчика»: userscript для бронирования двух соседних мест в Большом театре без автооплаты",
   "private": true,
-  "scripts": {
-    "check": "node --check bolshoi-ticket-hunter.user.js"
+  "keywords": [
+    "userscript",
+    "tampermonkey",
+    "violentmonkey",
+    "bolshoi",
+    "nutcracker",
+    "tickets"
+  ],
+  "homepage": "https://github.com/perfectinn/nutcracker-ticket-hunter#readme",
+  "bugs": {
+    "url": "https://github.com/perfectinn/nutcracker-ticket-hunter/issues"
   },
-  "license": "MIT"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/perfectinn/nutcracker-ticket-hunter.git"
+  },
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check nutcracker-ticket-hunter.user.js"
+  }
 }

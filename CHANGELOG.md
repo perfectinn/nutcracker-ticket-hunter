@@ -1,5 +1,17 @@
 # История изменений
 
+Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
+версии — по [Semantic Versioning](https://semver.org/lang/ru/).
+
+## 2.0.1 — 2026-12-09
+
+- Проект переименован в «Ловец билетов на Щелкунчика»
+  (`nutcracker-ticket-hunter`).
+- Файл скрипта переименован в `nutcracker-ticket-hunter.user.js`.
+- Добавлены установка по ссылке и автообновление через Tampermonkey
+  и Violentmonkey (`@downloadURL`, `@updateURL`).
+- Обновлены README, метаданные пакета и проверка в GitHub Actions.
+
 ## 2.0.0 — 2026-12-09
 
 - Добавлен выпадающий список со всеми 27 опубликованными сеансами.
