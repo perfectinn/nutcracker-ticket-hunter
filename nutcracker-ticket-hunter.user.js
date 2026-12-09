@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ловец билетов на Щелкунчика
 // @namespace    local.bolshoi.ticket-hunter
-// @version      2.0.1
-// @description  Ждёт продажи выбранного сеанса «Щелкунчика» в Большом театре и бронирует два соседних места без оплаты
+// @version      2.2.1
+// @description  Выбирает сеанс и цену, ждёт продажи и бронирует только два непосредственно соседних места без оплаты
 // @author       perfectinn
 // @homepageURL  https://github.com/perfectinn/nutcracker-ticket-hunter
 // @supportURL   https://github.com/perfectinn/nutcracker-ticket-hunter/issues
@@ -16,45 +16,73 @@
 // @license      MIT
 // ==/UserScript==
 
-(function () {
+(async function () {
   'use strict';
 
-  const CFG = Object.freeze({
-    TITLE: 'Щелкунчик',
-    SALE_AT: '2026-12-09T10:00:00+03:00',
-    MAX_PRICE_PER_TICKET: 5000,
-    POLL_MS: 1000,
-    STOP_AFTER_MS: 15 * 60 * 1000,
-  });
+  if (window.__bolshoiHunter?.version === '2.2.1') {
+    return;
+  }
 
-  const AVAILABLE_SHOWS = [
-    ['2026-12-19', '12:00:00', '19 декабря 2026, 12:00 — суббота'],
-    ['2026-12-23', '19:00:00', '23 декабря 2026, 19:00 — среда'],
-    ['2026-12-24', '19:00:00', '24 декабря 2026, 19:00 — четверг'],
-    ['2026-12-25', '12:00:00', '25 декабря 2026, 12:00 — пятница'],
-    ['2026-12-27', '12:00:00', '27 декабря 2026, 12:00 — воскресенье'],
-    ['2026-12-29', '12:00:00', '29 декабря 2026, 12:00 — вторник'],
-    ['2026-12-29', '19:00:00', '29 декабря 2026, 19:00 — вторник'],
-    ['2026-12-30', '12:00:00', '30 декабря 2026, 12:00 — среда'],
-    ['2026-12-30', '19:00:00', '30 декабря 2026, 19:00 — среда'],
-    ['2026-12-31', '12:00:00', '31 декабря 2026, 12:00 — четверг'],
-    ['2026-12-31', '18:00:00', '31 декабря 2026, 18:00 — четверг'],
-    ['2027-01-04', '19:00:00', '4 января 2027, 19:00 — понедельник'],
-    ['2027-01-06', '12:00:00', '6 января 2027, 12:00 — среда'],
-    ['2027-01-06', '19:00:00', '6 января 2027, 19:00 — среда'],
-    ['2027-01-07', '12:00:00', '7 января 2027, 12:00 — четверг'],
-    ['2027-01-07', '19:00:00', '7 января 2027, 19:00 — четверг'],
-    ['2027-01-08', '19:00:00', '8 января 2027, 19:00 — пятница'],
-    ['2027-01-09', '12:00:00', '9 января 2027, 12:00 — суббота'],
-    ['2027-01-09', '19:00:00', '9 января 2027, 19:00 — суббота'],
-    ['2027-01-10', '12:00:00', '10 января 2027, 12:00 — воскресенье'],
-    ['2027-01-10', '19:00:00', '10 января 2027, 19:00 — воскресенье'],
-    ['2027-01-12', '12:00:00', '12 января 2027, 12:00 — вторник'],
-    ['2027-01-12', '19:00:00', '12 января 2027, 19:00 — вторник'],
-    ['2027-01-13', '12:00:00', '13 января 2027, 12:00 — среда'],
-    ['2027-01-13', '19:00:00', '13 января 2027, 19:00 — среда'],
-    ['2027-01-14', '12:00:00', '14 января 2027, 12:00 — четверг'],
-    ['2027-01-14', '19:00:00', '14 января 2027, 19:00 — четверг'],
+  /* ==================== ОСТАНОВКА ПРЕЖНЕЙ ВЕРСИИ ==================== */
+
+  if (window.__bolshoiHunter?.stop) {
+    try {
+      await window.__bolshoiHunter.stop(false);
+    } catch (error) {
+      console.warn(
+        '[BTH] Не удалось корректно остановить прежнюю версию',
+        error
+      );
+    }
+  }
+
+  const oldStore = document.querySelector('#app')?.__vue__?.$store;
+
+  if (
+    oldStore &&
+    window.__strictAdjacentGate?.originalDispatch
+  ) {
+    oldStore.dispatch =
+      window.__strictAdjacentGate.originalDispatch;
+
+    window.__strictAdjacentGate.active = false;
+  }
+
+  /* ==================== НАСТРОЙКИ ==================== */
+
+  const SALE_AT = Date.parse('2026-12-09T10:00:00+03:00');
+  const STORAGE_KEY = 'bolshoiHunter:v4';
+  const POLL_MS = 700;
+  const STOP_AFTER_MS = 15 * 60 * 1000;
+
+  const SHOWS = [
+    ['2026-12-19', '12:00:00', '19 декабря 2026, 12:00'],
+    ['2026-12-23', '19:00:00', '23 декабря 2026, 19:00'],
+    ['2026-12-24', '19:00:00', '24 декабря 2026, 19:00'],
+    ['2026-12-25', '12:00:00', '25 декабря 2026, 12:00'],
+    ['2026-12-27', '12:00:00', '27 декабря 2026, 12:00'],
+    ['2026-12-29', '12:00:00', '29 декабря 2026, 12:00'],
+    ['2026-12-29', '19:00:00', '29 декабря 2026, 19:00'],
+    ['2026-12-30', '12:00:00', '30 декабря 2026, 12:00'],
+    ['2026-12-30', '19:00:00', '30 декабря 2026, 19:00'],
+    ['2026-12-31', '12:00:00', '31 декабря 2026, 12:00'],
+    ['2026-12-31', '18:00:00', '31 декабря 2026, 18:00'],
+    ['2027-01-04', '19:00:00', '4 января 2027, 19:00'],
+    ['2027-01-06', '12:00:00', '6 января 2027, 12:00'],
+    ['2027-01-06', '19:00:00', '6 января 2027, 19:00'],
+    ['2027-01-07', '12:00:00', '7 января 2027, 12:00'],
+    ['2027-01-07', '19:00:00', '7 января 2027, 19:00'],
+    ['2027-01-08', '19:00:00', '8 января 2027, 19:00'],
+    ['2027-01-09', '12:00:00', '9 января 2027, 12:00'],
+    ['2027-01-09', '19:00:00', '9 января 2027, 19:00'],
+    ['2027-01-10', '12:00:00', '10 января 2027, 12:00'],
+    ['2027-01-10', '19:00:00', '10 января 2027, 19:00'],
+    ['2027-01-12', '12:00:00', '12 января 2027, 12:00'],
+    ['2027-01-12', '19:00:00', '12 января 2027, 19:00'],
+    ['2027-01-13', '12:00:00', '13 января 2027, 12:00'],
+    ['2027-01-13', '19:00:00', '13 января 2027, 19:00'],
+    ['2027-01-14', '12:00:00', '14 января 2027, 12:00'],
+    ['2027-01-14', '19:00:00', '14 января 2027, 19:00'],
   ].map(([date, time, label]) => ({
     key: date + '|' + time,
     date,
@@ -62,461 +90,362 @@
     label,
   }));
 
-  const DEFAULT_SHOW_KEY = '2026-12-24|19:00:00';
-  const SALE_AT = Date.parse(CFG.SALE_AT);
-  const STORAGE_KEY = 'bolshoiNutcrackerHunter:settings:v2';
-  const LEADER_KEY = 'bolshoiNutcrackerHunter:leader:v2';
-  const MAX_TIMER_DELAY = 2147000000;
+  const PRICES = [
+    3000,
+    5000,
+    6000,
+    7000,
+    8000,
+    10000,
+    12000,
+    15000,
+    20000,
+    25000,
+    30000,
+    40000,
+    50000,
+  ];
 
-  const TAB_ID = window.crypto && crypto.randomUUID
-    ? crypto.randomUUID()
-    : String(Date.now()) + ':' + Math.random();
-
-  let vm = null;
-  let store = null;
-  let active = false;
-  let stopping = false;
-  let runSerial = 0;
-  let held = [];
-  let worker = null;
-  let scheduleTimer = null;
-  let scheduleReject = null;
-  let resumeTimer = null;
-  let heartbeatTimer = null;
-  let wakeLock = null;
-
-  class Cancelled extends Error {
-    constructor() {
-      super('Остановлено');
-      this.name = 'Cancelled';
-    }
-  }
-
-  class AuthError extends Error {
-    constructor() {
-      super('Войдите в личный кабинет на ticket.bolshoi.ru');
-      this.name = 'AuthError';
-    }
-  }
+  /* ==================== СОХРАНЕНИЕ НАСТРОЕК ==================== */
 
   function readSettings() {
     try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+      return JSON.parse(
+        localStorage.getItem(STORAGE_KEY) || '{}'
+      ) || {};
     } catch (error) {
       return {};
     }
   }
 
   function saveSettings(patch) {
-    const next = { ...readSettings(), ...patch };
+    const next = {
+      ...readSettings(),
+      ...patch,
+    };
+
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(next)
+      );
     } catch (error) {
-      // Поиск может продолжаться, даже если хранилище недоступно.
+      console.warn(
+        '[BTH] Не удалось сохранить настройки',
+        error
+      );
     }
+
     return next;
   }
 
   function getSelectedShow() {
-    const settings = readSettings();
-    const key = settings.selectedShowKey || DEFAULT_SHOW_KEY;
-    return AVAILABLE_SHOWS.find((show) => show.key === key) ||
-      AVAILABLE_SHOWS.find((show) => show.key === DEFAULT_SHOW_KEY);
+    const key =
+      readSettings().selected ||
+      '2026-12-24|19:00:00';
+
+    return (
+      SHOWS.find((show) => show.key === key) ||
+      SHOWS.find((show) => {
+        return show.key === '2026-12-24|19:00:00';
+      })
+    );
   }
 
-  function readLeader() {
-    try {
-      return JSON.parse(localStorage.getItem(LEADER_KEY) || 'null');
-    } catch (error) {
-      return null;
+  function getMaxPrice() {
+    return Number(readSettings().maxPrice || 5000);
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+  }
+
+  /* ==================== ОТКЛЮЧЕНИЕ ВРЕМЕННОГО ЛОВЦА ==================== */
+
+  const oldCatcher = window.__nutcrackerCatcher;
+
+  if (oldCatcher && !oldCatcher.aborted) {
+    oldCatcher.aborted = true;
+    clearTimeout(oldCatcher.timer);
+
+    if (oldCatcher.worker) {
+      try {
+        oldCatcher.worker.terminate();
+      } catch (error) {
+        // Не критично.
+      }
     }
   }
 
-  function acquireLeadership() {
-    const current = readLeader();
-    if (
-      current &&
-      current.id !== TAB_ID &&
-      Date.now() - Number(current.at || 0) < 15000
-    ) return false;
+  document.querySelector('#nutcracker-catcher')?.remove();
+  document.querySelector('#bolshoi-hunter-v3')?.remove();
+  document.querySelector('#bolshoi-hunter-v4')?.remove();
 
-    try {
-      localStorage.setItem(LEADER_KEY, JSON.stringify({ id: TAB_ID, at: Date.now() }));
-    } catch (error) {
-      return true;
-    }
-
-    const confirmed = readLeader();
-    return !confirmed || confirmed.id === TAB_ID;
-  }
-
-  function heartbeat() {
-    if (!active) return;
-    const current = readLeader();
-
-    if (
-      current &&
-      current.id !== TAB_ID &&
-      Date.now() - Number(current.at || 0) < 15000
-    ) {
-      stop(false).then(() => {
-        setStatus(
-          'Поиск продолжается в другой вкладке',
-          'Не запускайте два ловца одновременно.'
-        );
-      });
-      return;
-    }
-
-    try {
-      localStorage.setItem(LEADER_KEY, JSON.stringify({ id: TAB_ID, at: Date.now() }));
-    } catch (error) {
-      // Не критично.
-    }
-  }
-
-  function startHeartbeat() {
-    clearInterval(heartbeatTimer);
-    heartbeat();
-    heartbeatTimer = setInterval(heartbeat, 5000);
-  }
+  /* ==================== ПАНЕЛЬ ==================== */
 
   const panel = document.createElement('div');
+  panel.id = 'bolshoi-hunter-v4';
+
   panel.style.cssText = [
     'position:fixed',
-    'right:18px',
-    'bottom:18px',
+    'right:16px',
+    'bottom:16px',
     'z-index:2147483647',
-    'width:370px',
-    'max-width:calc(100vw - 36px)',
+    'width:360px',
+    'max-width:calc(100vw - 32px)',
     'box-sizing:border-box',
     'padding:14px',
-    'border:1px solid #b9975b',
+    'background:rgba(21,21,21,.97)',
+    'color:#fff',
+    'border:2px solid #c7a15a',
     'border-radius:10px',
-    'background:rgba(20,20,20,.97)',
-    'color:#fff',
     'font:13px/1.4 Arial,sans-serif',
-    'box-shadow:0 5px 25px rgba(0,0,0,.35)',
+    'box-shadow:0 5px 25px rgba(0,0,0,.5)',
   ].join(';');
 
-  const titleNode = document.createElement('div');
-  titleNode.textContent = '🎟 Щелкунчик — ловец билетов';
-  titleNode.style.cssText = 'font-weight:bold;font-size:15px;margin-bottom:9px';
+  panel.innerHTML = `
+    <b>🎟 Ловец «Щелкунчика» 2.2.1</b>
 
-  const selectLabel = document.createElement('label');
-  selectLabel.textContent = 'Дата и время сеанса:';
-  selectLabel.style.cssText = 'display:block;color:#ddd;margin-bottom:4px';
+    <label style="display:block;margin:8px 0 3px;color:#ddd">
+      Дата и время:
+    </label>
 
-  const showSelect = document.createElement('select');
-  showSelect.style.cssText = [
-    'width:100%',
-    'box-sizing:border-box',
-    'margin-bottom:9px',
-    'padding:7px',
-    'border:1px solid #777',
-    'border-radius:5px',
-    'background:#282828',
-    'color:#fff',
-    'font:13px Arial,sans-serif',
-  ].join(';');
+    <select
+      class="bh-show"
+      style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
+    ></select>
 
-  for (const show of AVAILABLE_SHOWS) {
+    <label style="display:block;margin:8px 0 3px;color:#ddd">
+      Максимальная цена ЗА ОДИН БИЛЕТ:
+    </label>
+
+    <select
+      class="bh-price"
+      style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
+    ></select>
+
+    <div
+      class="bh-target"
+      style="margin:8px 0;color:#ddd"
+    ></div>
+
+    <div
+      class="bh-status"
+      style="white-space:pre-wrap;font-weight:bold;margin:8px 0"
+    ></div>
+
+    <button
+      class="bh-start"
+      style="padding:6px 10px;background:#338a57;color:#fff;border:0;border-radius:5px;margin-right:7px;cursor:pointer"
+    >Запустить</button>
+
+    <button
+      class="bh-stop"
+      style="padding:6px 10px;background:#a44343;color:#fff;border:0;border-radius:5px;cursor:pointer"
+    >Остановить</button>
+  `;
+
+  const showSelect = panel.querySelector('.bh-show');
+  const priceSelect = panel.querySelector('.bh-price');
+  const statusNode = panel.querySelector('.bh-status');
+  const targetNode = panel.querySelector('.bh-target');
+  const startButton = panel.querySelector('.bh-start');
+  const stopButton = panel.querySelector('.bh-stop');
+
+  for (const show of SHOWS) {
     const option = document.createElement('option');
     option.value = show.key;
     option.textContent = show.label;
     showSelect.appendChild(option);
   }
+
+  for (const price of PRICES) {
+    const option = document.createElement('option');
+    option.value = String(price);
+    option.textContent =
+      price.toLocaleString('ru-RU') +
+      ' ₽ за билет';
+
+    priceSelect.appendChild(option);
+  }
+
   showSelect.value = getSelectedShow().key;
 
-  const targetNode = document.createElement('div');
-  targetNode.style.cssText = 'color:#ddd;margin-bottom:9px';
+  if (!PRICES.includes(getMaxPrice())) {
+    const option = document.createElement('option');
 
-  const statusNode = document.createElement('div');
-  statusNode.style.cssText = 'font-weight:bold;margin-bottom:5px';
+    option.value = String(getMaxPrice());
+    option.textContent =
+      getMaxPrice().toLocaleString('ru-RU') +
+      ' ₽ за билет';
 
-  const detailsNode = document.createElement('div');
-  detailsNode.style.cssText = [
-    'white-space:pre-wrap',
-    'overflow-wrap:anywhere',
-    'color:#ccc',
-    'margin-bottom:10px',
-  ].join(';');
-
-  const startButton = document.createElement('button');
-  startButton.textContent = 'Запустить';
-  startButton.style.cssText = [
-    'padding:7px 12px',
-    'margin-right:7px',
-    'border:0',
-    'border-radius:5px',
-    'background:#338a57',
-    'color:white',
-    'cursor:pointer',
-  ].join(';');
-
-  const stopButton = document.createElement('button');
-  stopButton.textContent = 'Остановить';
-  stopButton.style.cssText = [
-    'padding:7px 12px',
-    'border:0',
-    'border-radius:5px',
-    'background:#a44343',
-    'color:white',
-    'cursor:pointer',
-  ].join(';');
-
-  const buttonsNode = document.createElement('div');
-  buttonsNode.append(startButton, stopButton);
-  panel.append(
-    titleNode,
-    selectLabel,
-    showSelect,
-    targetNode,
-    statusNode,
-    detailsNode,
-    buttonsNode
-  );
-
-  function updateTargetLine() {
-    targetNode.textContent =
-      '2 соседних места · до ' + CFG.MAX_PRICE_PER_TICKET +
-      ' ₽ за билет · тариф «Полный»';
+    priceSelect.appendChild(option);
   }
+
+  priceSelect.value = String(getMaxPrice());
 
   function mountPanel() {
     if (!panel.isConnected) {
-      (document.body || document.documentElement).appendChild(panel);
+      (
+        document.body ||
+        document.documentElement
+      ).appendChild(panel);
     }
   }
 
-  updateTargetLine();
   mountPanel();
+
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', mountPanel, { once: true });
+    document.addEventListener(
+      'DOMContentLoaded',
+      mountPanel,
+      { once: true }
+    );
   }
 
-  function renderButtons() {
-    startButton.disabled = active || stopping;
-    stopButton.disabled = stopping ||
-      (!active && !held.length && !readSettings().enabled);
-    showSelect.disabled = stopping;
-    startButton.style.opacity = startButton.disabled ? '.45' : '1';
-    stopButton.style.opacity = stopButton.disabled ? '.45' : '1';
-  }
+  /* ==================== ДИАГНОСТИКА ==================== */
 
-  function setStatus(text, details = '', kind = 'normal') {
+  const debug = window.__bolshoiHunter = {
+    version: '2.2.1',
+    state: 'boot',
+    running: false,
+    error: null,
+    lastCheckAt: null,
+    lastShowId: null,
+    freeCount: 0,
+    pairCount: 0,
+  };
+
+  window.__bolshoiHunterPanel = panel;
+
+  function log(text, kind = 'waiting', error = null) {
+    debug.state = kind;
+    debug.error = error ? String(error) : null;
+
     statusNode.textContent = text;
-    detailsNode.textContent = details;
+
     statusNode.style.color =
       kind === 'error' ? '#ff8989' :
       kind === 'success' ? '#7ee2a2' :
-      kind === 'waiting' ? '#e7c77e' : '#fff';
-    renderButtons();
+      kind === 'idle' ? '#fff' :
+      '#e7c77e';
+
+    targetNode.textContent =
+      getSelectedShow().label +
+      ' · 2 соседних места · до ' +
+      getMaxPrice().toLocaleString('ru-RU') +
+      ' ₽/билет';
+
+    console.log('[BTH 2.2.1]', text);
   }
 
-  async function requestNotifications() {
-    if (!('Notification' in window)) return;
-    if (Notification.permission !== 'default') return;
-    try {
-      await Notification.requestPermission();
-    } catch (error) {
-      // Уведомления необязательны.
+  /* ==================== СОСТОЯНИЕ ==================== */
+
+  let runId = 0;
+  let worker = null;
+  let timer = null;
+  let scheduleCancel = null;
+
+  let held = [];
+  let vm = null;
+  let store = null;
+
+  function cancel() {
+    runId++;
+    debug.running = false;
+
+    clearTimeout(timer);
+    timer = null;
+
+    if (scheduleCancel) {
+      const cancelScheduledWait = scheduleCancel;
+      scheduleCancel = null;
+      cancelScheduledWait();
     }
-  }
 
-  function notify(title, body) {
-    try {
-      if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(title, { body });
-      }
-    } catch (error) {
-      // Результат всегда остаётся виден в панели.
-    }
-  }
-
-  async function requestWakeLock() {
-    if (!active || document.visibilityState !== 'visible') return;
-    if (!('wakeLock' in navigator) || wakeLock) return;
-    try {
-      wakeLock = await navigator.wakeLock.request('screen');
-      wakeLock.addEventListener('release', () => {
-        wakeLock = null;
-      }, { once: true });
-    } catch (error) {
-      // Компьютер всё равно нельзя переводить в спящий режим.
-    }
-  }
-
-  function releaseWakeLock() {
-    if (!wakeLock) return;
-    try {
-      wakeLock.release();
-    } catch (error) {
-      // Не критично.
-    }
-    wakeLock = null;
-  }
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') requestWakeLock();
-  });
-
-  function clearScheduleTimers() {
-    clearTimeout(scheduleTimer);
-    scheduleTimer = null;
     if (worker) {
       try {
         worker.terminate();
       } catch (error) {
         // Не критично.
       }
+
       worker = null;
     }
   }
 
-  function cancelSchedule() {
-    const reject = scheduleReject;
-    scheduleReject = null;
-    clearScheduleTimers();
-    if (reject) reject(new Cancelled());
-  }
-
-  function waitForSale(mySerial) {
-    return new Promise((resolve, reject) => {
-      let finished = false;
-
-      const fire = () => {
-        if (finished) return;
-        finished = true;
-        scheduleReject = null;
-        clearScheduleTimers();
-        try {
-          assertRunning(mySerial);
-          resolve();
-        } catch (error) {
-          reject(error);
-        }
-      };
-
-      scheduleReject = (error) => {
-        if (finished) return;
-        finished = true;
-        clearScheduleTimers();
-        reject(error);
-      };
-
-      const fallback = () => {
-        if (finished) return;
-        const arm = () => {
-          if (finished) return;
-          const remaining = SALE_AT - Date.now();
-          if (remaining <= 0) {
-            fire();
-            return;
-          }
-          scheduleTimer = setTimeout(
-            arm,
-            Math.min(remaining, MAX_TIMER_DELAY)
-          );
-        };
-        arm();
-      };
-
-      try {
-        const source =
-          'let timer=null;' +
-          'function arm(at){' +
-          'clearTimeout(timer);' +
-          'const left=at-Date.now();' +
-          'if(left<=0){postMessage({type:"sale"});return;}' +
-          'timer=setTimeout(function(){arm(at);},' +
-          'Math.min(left,' + MAX_TIMER_DELAY + '));' +
-          '}' +
-          'onmessage=function(event){' +
-          'if(event.data&&event.data.at){arm(Number(event.data.at));}' +
-          '};';
-
-        const url = URL.createObjectURL(
-          new Blob([source], { type: 'text/javascript' })
-        );
-        worker = new Worker(url);
-        URL.revokeObjectURL(url);
-
-        worker.onmessage = (event) => {
-          if (event.data && event.data.type === 'sale') fire();
-        };
-        worker.onerror = () => {
-          if (finished) return;
-          if (worker) worker.terminate();
-          worker = null;
-          fallback();
-        };
-        worker.postMessage({ at: SALE_AT });
-      } catch (error) {
-        worker = null;
-        fallback();
-      }
-    });
-  }
-
-  function assertRunning(mySerial) {
-    if (!active || mySerial !== runSerial) throw new Cancelled();
-  }
-
-  async function pause(ms, mySerial) {
-    await new Promise((resolve) => setTimeout(resolve, ms));
-    assertRunning(mySerial);
-  }
-
-  async function waitForApplication(mySerial) {
-    for (let i = 0; i < 240; i++) {
-      assertRunning(mySerial);
-      const app = document.querySelector('#app');
-      const appVm = app && app.__vue__;
-      if (appVm && appVm.$store && appVm.$router) return appVm;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    throw new Error(
-      'Интерфейс билетной системы не найден. ' +
-      'Откройте https://ticket.bolshoi.ru/shows.'
-    );
-  }
+  /* ==================== API ==================== */
 
   async function api(path) {
     let response;
+
     try {
       response = await fetch(path, {
         credentials: 'same-origin',
         cache: 'no-store',
-        headers: { Accept: 'application/json' },
+        headers: {
+          Accept: 'application/json',
+        },
       });
     } catch (error) {
-      throw new Error('Нет связи с билетной системой: ' + error.message);
+      throw new Error(
+        'Нет связи: ' + error.message
+      );
     }
 
-    if (response.status === 401 || response.status === 403) {
-      throw new AuthError();
+    if (
+      response.status === 401 ||
+      response.status === 403
+    ) {
+      throw new Error(
+        'Войдите в личный кабинет'
+      );
     }
 
     const text = await response.text();
     let data;
+
     try {
       data = JSON.parse(text);
     } catch (error) {
-      if (
-        /^\s*</.test(text) ||
-        (response.redirected && /login/i.test(response.url))
-      ) throw new AuthError();
-      throw new Error('Сайт вернул неожиданный ответ');
+      throw new Error(
+        'Войдите в личный кабинет или повторите позже: ' +
+        'сайт вернул неожиданный ответ'
+      );
     }
 
     if (!response.ok) {
-      const message = data && (data.message || data.error || data.description);
+      const message =
+        data.message ||
+        data.error ||
+        data.description ||
+        '';
+
       throw new Error(
-        'HTTP ' + response.status + (message ? ': ' + message : '')
+        'HTTP ' + response.status +
+        (message ? ': ' + message : '')
       );
     }
+
     return data;
+  }
+
+  function ticketId(ticket) {
+    return (
+      ticket.ticketId ??
+      ticket.ticket_id
+    );
+  }
+
+  function showId(ticket) {
+    return (
+      ticket.showId ??
+      ticket.show_id ??
+      ticket.showInfo?.showId ??
+      ticket.show?.showId
+    );
   }
 
   function normalizeTitle(value) {
@@ -527,92 +456,94 @@
       .trim();
   }
 
-  function isTargetShow(show, selectedShow) {
-    return (
-      normalizeTitle(show.showName) === normalizeTitle(CFG.TITLE) &&
-      show.specDate === selectedShow.date &&
-      String(show.startTime).slice(0, 5) === selectedShow.time.slice(0, 5)
-    );
-  }
-
-  function ticketShowId(ticket) {
-    return (
-      ticket.showId ??
-      ticket.show_id ??
-      (ticket.showInfo && ticket.showInfo.showId) ??
-      (ticket.show && ticket.show.showId)
-    );
-  }
-
-  function hasTicket(cart, ticketId) {
-    if (!Array.isArray(cart)) return false;
-    return cart.some((ticket) => {
-      const id = ticket.ticketId ?? ticket.ticket_id;
-      return id != null && String(id) === String(ticketId);
-    });
-  }
+  /* ==================== СТРОГАЯ ПРОВЕРКА СОСЕДСТВА ==================== */
 
   function seatDistance(a, b) {
-    if (
-      !a.coordinates || !b.coordinates ||
-      !Number.isFinite(Number(a.coordinates.x)) ||
-      !Number.isFinite(Number(a.coordinates.y)) ||
-      !Number.isFinite(Number(b.coordinates.x)) ||
-      !Number.isFinite(Number(b.coordinates.y))
-    ) return Infinity;
+    if (!a.coordinates || !b.coordinates) {
+      return Infinity;
+    }
 
     return Math.hypot(
-      Number(a.coordinates.x) - Number(b.coordinates.x),
-      Number(a.coordinates.y) - Number(b.coordinates.y)
+      Number(a.coordinates.x) -
+        Number(b.coordinates.x),
+      Number(a.coordinates.y) -
+        Number(b.coordinates.y)
     );
   }
 
   function adjacent(a, b) {
-    if (!a || !b) return false;
-    if (String(a.seatId) === String(b.seatId)) return false;
+    if (!a || !b) {
+      return false;
+    }
 
+    // Одно и то же место не может быть парой.
+    if (String(a.seatId) === String(b.seatId)) {
+      return false;
+    }
+
+    // Места должны быть в одной зоне, секции и ряду.
     if (
       a.hallRegionId !== b.hallRegionId ||
       a.hallSectionId !== b.hallSectionId ||
-      String(a.seatRow ?? '') !== String(b.seatRow ?? '')
-    ) return false;
-
-    const numberA = Number.parseInt(String(a.seatNumber), 10);
-    const numberB = Number.parseInt(String(b.seatNumber), 10);
-
-    if (Number.isFinite(numberA) && Number.isFinite(numberB)) {
-      const difference = Math.abs(numberA - numberB);
-      return difference > 0 && difference <= 2;
+      String(a.seatRow ?? '') !==
+        String(b.seatRow ?? '')
+    ) {
+      return false;
     }
-    return seatDistance(a, b) <= 20;
-  }
 
-  function findPairs(freeSeats) {
-    const pairs = [];
-    for (let i = 0; i < freeSeats.length; i++) {
-      for (let j = i + 1; j < freeSeats.length; j++) {
-        const a = freeSeats[i];
-        const b = freeSeats[j];
-        if (!adjacent(a, b)) continue;
-        pairs.push({
-          lock: [a, b],
-          finalSeats: [a, b],
-          sum: Number(a.ticketPrice) + Number(b.ticketPrice),
-          distance: seatDistance(a, b),
-        });
-      }
+    // Если указана сторона зала, она также должна совпадать.
+    if (
+      a.hallSideId != null &&
+      b.hallSideId != null &&
+      a.hallSideId !== b.hallSideId
+    ) {
+      return false;
     }
-    return pairs;
+
+    const numberA = Number.parseInt(
+      String(a.seatNumber),
+      10
+    );
+
+    const numberB = Number.parseInt(
+      String(b.seatNumber),
+      10
+    );
+
+    // Без числовых номеров соседство гарантировать нельзя.
+    if (
+      !Number.isFinite(numberA) ||
+      !Number.isFinite(numberB)
+    ) {
+      return false;
+    }
+
+    // Только непосредственно соседние номера:
+    // 5 и 6 — можно, 5 и 7 — нельзя.
+    return Math.abs(numberA - numberB) === 1;
   }
 
-  function sortCandidates(candidates) {
-    candidates.sort((a, b) => b.sum - a.sum || a.distance - b.distance);
-    return candidates;
+  function isFreeSeat(seat, limit) {
+    const price = Number(seat.ticketPrice);
+
+    return (
+      seat.ticketState === 'free' &&
+      Number.isFinite(price) &&
+      price > 0 &&
+      price <= limit &&
+      seat.uncomfortable !== true &&
+      !/СТОЯЧ|НЕУДОБНО/i.test(
+        String(seat.seatNumber || '')
+      )
+    );
   }
+
+  /* ==================== БРОНИРОВАНИЕ ==================== */
 
   function lockTill() {
-    const date = new Date(Date.now() + 5 * 60 * 1000);
-    const formatted = date.toLocaleString('sv-SE', {
+    const formatted = new Date(
+      Date.now() + 5 * 60 * 1000
+    ).toLocaleString('sv-SE', {
       timeZone: 'Europe/Moscow',
       year: 'numeric',
       month: '2-digit',
@@ -622,16 +553,37 @@
       second: '2-digit',
       hour12: false,
     });
-    return Number(formatted.replace(/\D/g, '').slice(0, 14));
+
+    return Number(
+      formatted
+        .replace(/\D/g, '')
+        .slice(0, 14)
+    );
   }
 
-  async function lockSeat(seat, showId, tariffId) {
+  function cartHasTicket(cart, seat) {
+    return (
+      Array.isArray(cart) &&
+      cart.some((ticket) => {
+        return (
+          String(ticketId(ticket)) ===
+          String(ticketId(seat))
+        );
+      })
+    );
+  }
+
+  async function lockSeat(
+    seat,
+    targetShowId,
+    tariffId
+  ) {
     const requestData = {
       payload: {
         data: [{
           seat_id: seat.seatId,
-          ticket_id: seat.ticketId,
-          show_id: showId,
+          ticket_id: ticketId(seat),
+          show_id: targetShowId,
           tariff_id: tariffId,
           lock_till: lockTill(),
         }],
@@ -639,585 +591,835 @@
     };
 
     try {
-      const response = await store.dispatch('lockSeats', { requestData, seat });
-      const status = Number(response && response.status || 0);
-      const result = response && response.data
-        ? response.data.result
-        : response && response.result;
+      const response = await store.dispatch(
+        'lockSeats',
+        {
+          requestData,
+          seat,
+        }
+      );
 
-      if (result === false) return false;
-      if (status && (status < 200 || status >= 300)) return false;
-      if (status >= 200 && status < 300) return true;
-      if (result === true) return true;
+      const status = Number(
+        response?.status || 0
+      );
 
-      const cart = await api('/api/v1/client/checkout');
-      return hasTicket(cart, seat.ticketId);
+      const result =
+        response?.data?.result ??
+        response?.result;
+
+      if (result === false) {
+        return false;
+      }
+
+      if (
+        status &&
+        (status < 200 || status >= 300)
+      ) {
+        return false;
+      }
+
+      if (
+        (status >= 200 && status < 300) ||
+        result === true
+      ) {
+        return true;
+      }
+
+      // Не считаем undefined успешным ответом:
+      // дополнительно проверяем корзину.
+      const cart = await api(
+        '/api/v1/client/checkout'
+      );
+
+      return cartHasTicket(cart, seat);
     } catch (error) {
-      const cart = await api('/api/v1/client/checkout');
-      return hasTicket(cart, seat.ticketId);
+      // Запрос мог выполниться,
+      // несмотря на ошибку чтения ответа.
+      const cart = await api(
+        '/api/v1/client/checkout'
+      );
+
+      return cartHasTicket(cart, seat);
     }
   }
 
   async function releaseSeats(seats) {
-    if (!seats.length) return;
-    const errors = [];
-
     for (const seat of seats) {
       try {
-        const response = await store.dispatch('unlockSeats', {
-          ticketIds: [seat.ticketId],
-        });
-        const status = Number(response && response.status || 0);
-        const result = response && response.data
-          ? response.data.result
-          : response && response.result;
+        const response = await store.dispatch(
+          'unlockSeats',
+          {
+            ticketIds: [ticketId(seat)],
+          }
+        );
+
+        const status = Number(
+          response?.status || 0
+        );
+
+        const result =
+          response?.data?.result ??
+          response?.result;
 
         if (
           result === false ||
-          (status && (status < 200 || status >= 300))
-        ) throw new Error('Сервер не подтвердил освобождение места');
+          (
+            status &&
+            (status < 200 || status >= 300)
+          )
+        ) {
+          throw new Error(
+            'Сервер не подтвердил освобождение'
+          );
+        }
 
-        held = held.filter((item) =>
-          String(item.ticketId) !== String(seat.ticketId)
-        );
+        held = held.filter((item) => {
+          return (
+            String(ticketId(item)) !==
+            String(ticketId(seat))
+          );
+        });
 
-        await store.dispatch('setSeatState', {
-          seatId: seat.seatId,
-          state: 'free',
-        }).catch(() => {});
+        await store.dispatch(
+          'setSeatState',
+          {
+            seatId: seat.seatId,
+            state: 'free',
+          }
+        ).catch(() => {});
       } catch (error) {
-        errors.push(seat.seatNumber + ': ' + error.message);
+        log(
+          'Проверьте корзину: ' +
+          'не удалось освободить место ' +
+          seat.seatNumber,
+          'error',
+          error
+        );
       }
     }
-
-    if (errors.length) {
-      throw new Error(
-        'Не удалось освободить некоторые места. Проверьте корзину: ' +
-        errors.join('; ')
-      );
-    }
   }
 
-  function seatDescription(seat) {
-    return [
-      seat.hallRegionName,
-      seat.hallSectionName,
-      seat.seatRow != null ? 'ряд ' + seat.seatRow : '',
-      'место ' + (seat.seatNumber ?? '?'),
-      Number(seat.ticketPrice || 0) + ' ₽',
-    ].filter(Boolean).join(' · ');
-  }
-
-  async function succeed(tickets, showId, selectedShow) {
+  async function finish(
+    tickets,
+    targetShowId,
+    selectedShow
+  ) {
     const chosen = tickets.slice(0, 2);
-    const total = chosen.reduce(
-      (sum, seat) => sum + Number(seat.ticketPrice || 0),
+
+    const sum = chosen.reduce(
+      (total, seat) => {
+        return (
+          total +
+          Number(seat.ticketPrice || 0)
+        );
+      },
       0
     );
 
-    const description =
-      selectedShow.label + '\n' +
-      chosen.map(seatDescription).join('\n') +
-      '\nИтого: ' + total + ' ₽' +
-      '\nОформите и оплатите заказ сразу: бронь временная.';
-
-    active = false;
-    runSerial++;
+    cancel();
     held = [];
-    cancelSchedule();
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
-    releaseWakeLock();
 
     saveSettings({
       enabled: false,
       completed: true,
       userStopped: false,
-      selectedShowKey: selectedShow.key,
-      lastResult: {
-        at: Date.now(),
-        showKey: selectedShow.key,
-        text: description,
-      },
+      selected: selectedShow.key,
+      maxPrice: getMaxPrice(),
     });
 
-    setStatus('✅ Забронированы 2 билета', description, 'success');
-    document.title = '✅ Щелкунчик — билеты забронированы';
-    notify('Щелкунчик: билеты забронированы', description);
+    const description =
+      '✅ Забронированы 2 соседних билета!\n' +
+      selectedShow.label + '\n' +
+      chosen.map((seat) => {
+        return [
+          seat.hallRegionName,
+          seat.hallSectionName,
+          seat.seatRow != null
+            ? 'ряд ' + seat.seatRow
+            : '',
+          'место ' + seat.seatNumber,
+          seat.ticketPrice + ' ₽',
+        ].filter(Boolean).join(' · ');
+      }).join('\n') +
+      '\nИтого: ' + sum + ' ₽.' +
+      '\nОплатите заказ сразу: бронь временная.';
+
+    log(description, 'success');
+
+    document.title =
+      '✅ Щелкунчик — билеты забронированы';
 
     try {
-      await store.dispatch('checkoutTickets', { showId });
+      await store.dispatch(
+        'checkoutTickets',
+        {
+          showId: targetShowId,
+        }
+      );
     } catch (error) {
       // Переход к оформлению всё равно выполняем.
     }
 
-    try {
-      if (vm.$router.currentRoute.path !== '/checkout') {
-        await vm.$router.push('/checkout');
-      }
-    } catch (error) {
-      if (location.pathname !== '/checkout') location.assign('/checkout');
-    }
+    // Переход выполняется только ПОСЛЕ успешной брони.
+    location.assign('/checkout');
   }
 
-  async function hunt(mySerial, deadline, selectedShow) {
-    let target = null;
-    let attempt = 0;
-    let lastProblem = '';
+  /* ==================== ОЖИДАНИЕ ПРОДАЖ ==================== */
 
-    while (!target && Date.now() <= deadline) {
-      assertRunning(mySerial);
-      attempt++;
+  function schedule(at, currentRunId) {
+    return new Promise((resolve) => {
+      let finished = false;
 
-      try {
-        const shows = await api('/api/v1/client/shows');
-        if (!Array.isArray(shows)) {
-          throw new Error('Неожиданный формат списка спектаклей');
+      const cleanup = () => {
+        clearTimeout(timer);
+        timer = null;
+
+        if (worker) {
+          try {
+            worker.terminate();
+          } catch (error) {
+            // Не критично.
+          }
+
+          worker = null;
+        }
+      };
+
+      const fire = (value) => {
+        if (finished) return;
+
+        finished = true;
+        scheduleCancel = null;
+        cleanup();
+        resolve(value);
+      };
+
+      scheduleCancel = () => {
+        fire(false);
+      };
+
+      const fallback = () => {
+        if (finished) return;
+
+        const left = at - Date.now();
+
+        if (left <= 0) {
+          fire(
+            currentRunId === runId &&
+            debug.running
+          );
+
+          return;
         }
 
-        target = shows.find((show) => isTargetShow(show, selectedShow)) || null;
+        timer = setTimeout(
+          fallback,
+          Math.min(left, 2147000000)
+        );
+      };
+
+      try {
+        const source = `
+          let timer = null;
+
+          function arm(at) {
+            clearTimeout(timer);
+
+            const left = at - Date.now();
+
+            if (left <= 0) {
+              postMessage({ sale: true });
+              return;
+            }
+
+            timer = setTimeout(
+              () => arm(at),
+              Math.min(left, 2147000000)
+            );
+          }
+
+          onmessage = (event) => {
+            arm(Number(event.data.at));
+          };
+        `;
+
+        const url = URL.createObjectURL(
+          new Blob([source], {
+            type: 'text/javascript',
+          })
+        );
+
+        worker = new Worker(url);
+        URL.revokeObjectURL(url);
+
+        worker.onmessage = () => {
+          fire(
+            currentRunId === runId &&
+            debug.running
+          );
+        };
+
+        worker.onerror = fallback;
+
+        worker.postMessage({ at });
+      } catch (error) {
+        fallback();
+      }
+    });
+  }
+
+  /* ==================== ОСНОВНОЙ ЦИКЛ ==================== */
+
+  async function hunt(
+    currentRunId,
+    selectedShow,
+    deadline
+  ) {
+    let target = null;
+    let lastProblem = '';
+
+    while (
+      !target &&
+      debug.running &&
+      currentRunId === runId &&
+      Date.now() < deadline
+    ) {
+      try {
+        const shows = await api(
+          '/api/v1/client/shows'
+        );
+
+        target = shows.find((show) => {
+          return (
+            normalizeTitle(show.showName) ===
+              normalizeTitle('Щелкунчик') &&
+            show.specDate === selectedShow.date &&
+            String(show.startTime).slice(0, 5) ===
+              selectedShow.time.slice(0, 5)
+          );
+        }) || null;
+
+        debug.lastCheckAt =
+          new Date().toISOString();
 
         if (!target) {
-          setStatus(
-            'Ищу открытие продаж…',
-            selectedShow.label + '\nПроверка №' + attempt +
-            '. Сеанс пока не появился в продаже.',
-            'waiting'
+          log(
+            'Ищу продажу: ' +
+            selectedShow.label +
+            '\nПроверено: ' +
+            new Date().toLocaleTimeString('ru-RU')
           );
         }
       } catch (error) {
-        if (error instanceof AuthError || error instanceof Cancelled) throw error;
         lastProblem = error.message;
-        setStatus(
-          'Продолжаю проверять…',
-          selectedShow.label + '\nПроверка №' + attempt + '. ' + error.message,
-          'waiting'
+
+        log(
+          'Повторяю проверку: ' +
+          error.message,
+          'waiting',
+          error
         );
       }
 
-      if (!target) await pause(CFG.POLL_MS, mySerial);
+      if (!target) {
+        await sleep(1000);
+      }
+    }
+
+    if (
+      !debug.running ||
+      currentRunId !== runId
+    ) {
+      return;
     }
 
     if (!target) {
       throw new Error(
-        'Выбранный сеанс не появился в продаже за отведённое время. ' +
+        'Сеанс не появился в продаже. ' +
         lastProblem
       );
     }
 
-    const showId = target.showId;
-    setStatus(
-      'Продажа открыта',
-      selectedShow.label + '\nНайден showId ' + showId +
-      '. Загружаю схему зала…',
-      'waiting'
+    const targetShowId = target.showId;
+    debug.lastShowId = targetShowId;
+
+    log(
+      'Сеанс найден: ' +
+      targetShowId +
+      '\nИщу непосредственно соседние места ' +
+      'без перезагрузки страницы…'
     );
 
-    const showPath = '/show/' + showId;
-    try {
-      if (vm.$router.currentRoute.path !== showPath) {
-        await vm.$router.push(showPath);
-      }
-    } catch (error) {
-      // Данные можно получить через API даже без SPA-перехода.
+    const details = await api(
+      '/api/v1/client/shows/' +
+      targetShowId
+    );
+
+    const tariffs = Array.isArray(
+      details.tariffs
+    )
+      ? details.tariffs
+      : [];
+
+    const tariff =
+      tariffs.find((item) => {
+        return item.isBase === true;
+      }) ||
+      tariffs.find((item) => {
+        return item.name === 'Полный';
+      });
+
+    if (!tariff) {
+      throw new Error(
+        'Тариф «Полный» не найден'
+      );
     }
 
-    for (let i = 0; i < 40; i++) {
-      const opened = store.state && store.state.shows &&
-        store.state.shows.openedShow;
-      if (
-        opened && opened.showInfo &&
-        String(opened.showInfo.showId) === String(showId) &&
-        Array.isArray(opened.tariffs) && opened.tariffs.length
-      ) break;
-      await pause(250, mySerial);
-    }
-
-    const details = await api('/api/v1/client/shows/' + showId);
-    const tariffs = Array.isArray(details.tariffs) ? details.tariffs : [];
-    const tariff = tariffs.find((item) => item.isBase === true) ||
-      tariffs.find((item) => item.name === 'Полный');
-
-    if (!tariff) throw new Error('Основной тариф «Полный» не найден');
-    const tariffId = tariff.tariffId;
-
-    while (Date.now() <= deadline) {
-      assertRunning(mySerial);
-
+    while (
+      debug.running &&
+      currentRunId === runId &&
+      Date.now() < deadline
+    ) {
       try {
-        const cart = await api('/api/v1/client/checkout');
+        const cart = await api(
+          '/api/v1/client/checkout'
+        );
+
         const existing = Array.isArray(cart)
-          ? cart.filter((ticket) =>
-              String(ticketShowId(ticket)) === String(showId)
-            )
+          ? cart.filter((ticket) => {
+              return (
+                String(showId(ticket)) ===
+                String(targetShowId)
+              );
+            })
           : [];
 
         if (existing.length >= 2) {
-          await succeed(existing.slice(0, 2), showId, selectedShow);
+          await finish(
+            existing,
+            targetShowId,
+            selectedShow
+          );
+
           return;
         }
 
         const seats = await api(
-          '/api/v1/client/shows/' + showId +
-          '/tariffs/' + tariffId + '/seats'
+          '/api/v1/client/shows/' +
+          targetShowId +
+          '/tariffs/' +
+          tariff.tariffId +
+          '/seats'
         );
-        if (!Array.isArray(seats)) {
-          throw new Error('Неожиданный формат схемы мест');
-        }
+
+        // Цена считывается заново при каждой проверке.
+        const limit = getMaxPrice();
 
         const free = seats.filter((seat) => {
-          const price = Number(seat.ticketPrice);
-          return (
-            seat.ticketState === 'free' &&
-            Number.isFinite(price) && price > 0 &&
-            price <= CFG.MAX_PRICE_PER_TICKET &&
-            seat.uncomfortable !== true &&
-            !/СТОЯЧ|НЕУДОБНО/i.test(String(seat.seatNumber || ''))
-          );
+          return isFreeSeat(seat, limit);
         });
 
-        let candidates = [];
+        let pairs = [];
         let existingBase = null;
 
         if (existing.length === 1) {
           const ticket = existing[0];
-          const ticketId = ticket.ticketId ?? ticket.ticket_id;
-          const seatId = ticket.seatId ?? ticket.seat_id;
 
           existingBase =
-            seats.find((seat) =>
-              ticketId != null && String(seat.ticketId) === String(ticketId)
-            ) ||
-            seats.find((seat) =>
-              seatId != null && String(seat.seatId) === String(seatId)
-            ) ||
+            seats.find((seat) => {
+              return (
+                String(ticketId(seat)) ===
+                String(ticketId(ticket))
+              );
+            }) ||
+            seats.find((seat) => {
+              return (
+                String(seat.seatId) ===
+                String(
+                  ticket.seatId ??
+                  ticket.seat_id
+                )
+              );
+            }) ||
             ticket;
 
-          candidates = free
-            .filter((seat) => adjacent(existingBase, seat))
+          pairs = free
+            .filter((seat) => {
+              return adjacent(
+                existingBase,
+                seat
+              );
+            })
             .map((seat) => ({
               lock: [seat],
-              finalSeats: [existingBase, seat],
-              sum: Number(existingBase.ticketPrice || 0) +
+              finalSeats: [
+                existingBase,
+                seat,
+              ],
+              sum:
+                Number(
+                  existingBase.ticketPrice || 0
+                ) +
                 Number(seat.ticketPrice || 0),
-              distance: seatDistance(existingBase, seat),
+              distance: seatDistance(
+                existingBase,
+                seat
+              ),
             }));
         } else {
-          candidates = findPairs(free);
-        }
+          for (
+            let i = 0;
+            i < free.length;
+            i++
+          ) {
+            for (
+              let j = i + 1;
+              j < free.length;
+              j++
+            ) {
+              const a = free[i];
+              const b = free[j];
 
-        sortCandidates(candidates);
-
-        if (!candidates.length) {
-          setStatus(
-            'Подходящей пары пока нет',
-            selectedShow.label + '\nИщу два соседних места до ' +
-            CFG.MAX_PRICE_PER_TICKET + ' ₽ за билет. Обновляю схему…',
-            'waiting'
-          );
-        } else {
-          for (const candidate of candidates.slice(0, 12)) {
-            assertRunning(mySerial);
-            const capturedNow = [];
-            let complete = true;
-
-            for (const seat of candidate.lock) {
-              const locked = await lockSeat(seat, showId, tariffId);
-              if (!locked) {
-                complete = false;
-                break;
+              if (!adjacent(a, b)) {
+                continue;
               }
 
-              held.push(seat);
-              capturedNow.push(seat);
-              await store.dispatch('setSeatState', {
-                seatId: seat.seatId,
-                state: 'selected',
-              }).catch(() => {});
-            }
-
-            if (complete) {
-              await succeed(candidate.finalSeats, showId, selectedShow);
-              return;
-            }
-
-            if (capturedNow.length) await releaseSeats(capturedNow);
-
-            if (
-              existingBase &&
-              held.some((seat) =>
-                String(seat.ticketId) === String(existingBase.ticketId)
-              )
-            ) {
-              await releaseSeats([existingBase]);
-              break;
+              pairs.push({
+                lock: [a, b],
+                finalSeats: [a, b],
+                sum:
+                  Number(a.ticketPrice) +
+                  Number(b.ticketPrice),
+                distance: seatDistance(a, b),
+              });
             }
           }
         }
+
+        pairs.sort((a, b) => {
+          return (
+            b.sum - a.sum ||
+            a.distance - b.distance
+          );
+        });
+
+        debug.lastCheckAt =
+          new Date().toISOString();
+
+        debug.freeCount = free.length;
+        debug.pairCount = pairs.length;
+
+        log(
+          'Лимит: ' +
+          limit +
+          ' ₽/билет' +
+          '\nСвободных мест в бюджете: ' +
+          free.length +
+          '\nНепосредственно соседних пар: ' +
+          pairs.length +
+          '\nПроверено: ' +
+          new Date().toLocaleTimeString('ru-RU')
+        );
+
+        for (
+          const pair of pairs.slice(0, 20)
+        ) {
+          const capturedNow = [];
+          let complete = true;
+
+          for (const seat of pair.lock) {
+            if (
+              !debug.running ||
+              currentRunId !== runId
+            ) {
+              return;
+            }
+
+            const locked = await lockSeat(
+              seat,
+              targetShowId,
+              tariff.tariffId
+            );
+
+            if (!locked) {
+              complete = false;
+              break;
+            }
+
+            held.push(seat);
+            capturedNow.push(seat);
+
+            await store.dispatch(
+              'setSeatState',
+              {
+                seatId: seat.seatId,
+                state: 'selected',
+              }
+            ).catch(() => {});
+          }
+
+          if (complete) {
+            await finish(
+              pair.finalSeats,
+              targetShowId,
+              selectedShow
+            );
+
+            return;
+          }
+
+          // Если второе место не удалось захватить,
+          // освобождаем первое из этой попытки.
+          if (capturedNow.length) {
+            await releaseSeats(capturedNow);
+          }
+
+          if (
+            existingBase &&
+            held.some((seat) => {
+              return (
+                String(ticketId(seat)) ===
+                String(ticketId(existingBase))
+              );
+            })
+          ) {
+            await releaseSeats([
+              existingBase,
+            ]);
+
+            break;
+          }
+        }
       } catch (error) {
-        if (error instanceof AuthError || error instanceof Cancelled) throw error;
         lastProblem = error.message;
-        setStatus(
-          'Продолжаю попытки…',
-          selectedShow.label + '\n' + error.message,
-          'waiting'
+
+        log(
+          'Продолжаю: ' +
+          error.message,
+          'waiting',
+          error
         );
       }
 
-      await pause(CFG.POLL_MS, mySerial);
+      await sleep(POLL_MS);
     }
 
-    throw new Error(
-      'Не удалось забронировать два соседних места за отведённое время. ' +
-      lastProblem
-    );
-  }
-
-  function disableOldTemporaryCatcher() {
-    const old = window.__nutcrackerCatcher;
-    if (old && !old.aborted) {
-      clearTimeout(old.timer);
-      if (old.worker) {
-        try {
-          old.worker.terminate();
-        } catch (error) {
-          // Не критично.
-        }
-      }
-      old.aborted = true;
-    }
-  }
-
-  async function start(automatic = false) {
-    if (active || stopping) return;
-    clearTimeout(resumeTimer);
-    resumeTimer = null;
-
-    if (held.length) {
-      setStatus(
-        'Есть неосвобождённые места',
-        'Сначала нажмите «Остановить» ещё раз или проверьте корзину.',
-        'error'
+    if (
+      debug.running &&
+      currentRunId === runId
+    ) {
+      throw new Error(
+        'Не удалось забронировать ' +
+        'непосредственно соседнюю пару ' +
+        'за 15 минут. ' +
+        lastProblem
       );
+    }
+  }
+
+  /* ==================== ЗАПУСК И ОСТАНОВКА ==================== */
+
+  async function start() {
+    if (debug.running) {
       return;
     }
 
+    cancel();
+
+    debug.running = true;
+    debug.error = null;
+
+    const currentRunId = runId;
     const selectedShow = getSelectedShow();
+
     saveSettings({
       enabled: true,
       completed: false,
       userStopped: false,
-      selectedShowKey: selectedShow.key,
-      lastResult: null,
+      selected: selectedShow.key,
+      maxPrice: getMaxPrice(),
     });
-    disableOldTemporaryCatcher();
 
-    if (!acquireLeadership()) {
-      active = false;
-      setStatus(
-        'Поиск уже включён в другой вкладке',
-        'Работайте только в одной вкладке. Эта вкладка будет ждать.',
-        'waiting'
-      );
-      resumeTimer = setTimeout(() => {
-        if (readSettings().enabled) start(true);
-      }, 15000);
-      return;
-    }
-
-    active = true;
-    const mySerial = ++runSerial;
-    held = [];
-    startHeartbeat();
-    requestWakeLock();
-    renderButtons();
+    log('Запускаю ловец…');
 
     try {
-      vm = await waitForApplication(mySerial);
-      store = vm.$store;
+      for (let i = 0; i < 120; i++) {
+        vm =
+          document.querySelector('#app')
+            ?.__vue__;
+
+        store = vm?.$store;
+
+        if (store) {
+          break;
+        }
+
+        await sleep(250);
+      }
+
+      if (!store) {
+        throw new Error(
+          'Билетный интерфейс не найден. ' +
+          'Откройте ' +
+          'https://ticket.bolshoi.ru/shows'
+        );
+      }
 
       if (Date.now() < SALE_AT) {
-        setStatus(
-          '⏳ Автоматический запуск включён',
+        log(
+          '⏳ Ожидаю начала продаж\n' +
           selectedShow.label +
-          '\nПоиск начнётся 09.12.2026 в 10:00 МСК.\n' +
-          'Не закрывайте вкладку и не переводите компьютер в спящий режим.',
-          'waiting'
+          '\nСтарт: 09.12.2026 в 10:00 МСК.'
         );
-        await waitForSale(mySerial);
+
+        const started = await schedule(
+          SALE_AT,
+          currentRunId
+        );
+
+        if (!started) {
+          return;
+        }
       }
 
-      assertRunning(mySerial);
-      const deadline = Date.now() < SALE_AT
-        ? SALE_AT + CFG.STOP_AFTER_MS
-        : Date.now() + CFG.STOP_AFTER_MS;
+      if (
+        !debug.running ||
+        currentRunId !== runId
+      ) {
+        return;
+      }
 
-      setStatus(
-        'Начинаю поиск',
-        'Выбран сеанс: ' + selectedShow.label,
-        'waiting'
+      const deadline =
+        Date.now() < SALE_AT
+          ? SALE_AT + STOP_AFTER_MS
+          : Date.now() + STOP_AFTER_MS;
+
+      await hunt(
+        currentRunId,
+        selectedShow,
+        deadline
       );
-      await hunt(mySerial, deadline, selectedShow);
     } catch (error) {
-      if (error instanceof Cancelled) return;
-      active = false;
-
-      let releaseProblem = '';
-      try {
-        await releaseSeats(held.slice());
-      } catch (releaseError) {
-        releaseProblem = '\n' + releaseError.message;
+      if (
+        !debug.running ||
+        currentRunId !== runId
+      ) {
+        return;
       }
 
-      cancelSchedule();
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
-      releaseWakeLock();
-      saveSettings({ enabled: false });
+      cancel();
 
-      const message = error instanceof AuthError
-        ? 'Войдите в личный кабинет'
-        : 'Ошибка: ' + error.message;
+      saveSettings({
+        enabled: false,
+      });
 
-      setStatus(
-        message,
-        error instanceof AuthError
-          ? 'Войдите на ticket.bolshoi.ru. После перезагрузки ' +
-            'поиск будет запущен автоматически.' + releaseProblem
-          : 'Поиск остановлен.' + releaseProblem,
-        'error'
+      log(
+        'Ошибка: ' + error.message,
+        'error',
+        error
       );
-      notify('Ловец билетов остановлен', message);
     }
   }
 
   async function stop(manual = true) {
-    clearTimeout(resumeTimer);
-    resumeTimer = null;
+    cancel();
 
-    if (manual) saveSettings({ enabled: false, userStopped: true });
-
-    if (!active && !held.length) {
-      active = false;
-      cancelSchedule();
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
-      releaseWakeLock();
-      setStatus(
-        'Остановлено',
-        'Автоматический перезапуск отключён. Для возобновления нажмите «Запустить».'
-      );
-      return;
+    if (manual) {
+      saveSettings({
+        enabled: false,
+        userStopped: true,
+      });
     }
 
-    stopping = true;
-    active = false;
-    runSerial++;
-    cancelSchedule();
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = null;
-    releaseWakeLock();
-    setStatus(
-      'Останавливаю…',
-      'Освобождаю только места, захваченные этим запуском.'
-    );
-    renderButtons();
+    await releaseSeats(held.slice());
 
-    let problem = '';
-    try {
-      await releaseSeats(held.slice());
-    } catch (error) {
-      problem = error.message;
-    }
-
-    stopping = false;
-    setStatus(
-      problem ? 'Остановлено с предупреждением' : 'Остановлено',
-      problem || 'Новых броней скрипт больше не создаёт.',
-      problem ? 'error' : 'normal'
+    log(
+      'Остановлено. Новых броней не будет.',
+      'idle'
     );
   }
 
-  startButton.addEventListener('click', async () => {
-    await requestNotifications();
-    start(false);
-  });
+  debug.start = start;
+  debug.stop = stop;
+  debug.getSelected = getSelectedShow;
+  debug.getMaxPrice = getMaxPrice;
 
-  stopButton.addEventListener('click', () => stop(true));
+  startButton.addEventListener(
+    'click',
+    start
+  );
 
-  showSelect.addEventListener('change', async () => {
-    const nextShow = AVAILABLE_SHOWS.find(
-      (show) => show.key === showSelect.value
-    );
-    if (!nextShow) return;
+  stopButton.addEventListener(
+    'click',
+    () => stop(true)
+  );
 
-    await stop(true);
-    saveSettings({
-      selectedShowKey: nextShow.key,
-      enabled: true,
-      completed: false,
-      userStopped: false,
-      lastResult: null,
-    });
-    updateTargetLine();
-    setStatus('Выбран другой сеанс', nextShow.label, 'waiting');
-    await requestNotifications();
-    start(false);
-  });
+  showSelect.addEventListener(
+    'change',
+    async () => {
+      saveSettings({
+        selected: showSelect.value,
+        completed: false,
+        userStopped: false,
+      });
 
-  window.addEventListener('storage', (event) => {
-    if (event.key !== STORAGE_KEY) return;
-    const settings = readSettings();
-
-    if (
-      settings.selectedShowKey &&
-      AVAILABLE_SHOWS.some((show) => show.key === settings.selectedShowKey)
-    ) showSelect.value = settings.selectedShowKey;
-
-    if (!settings.enabled) {
-      clearTimeout(resumeTimer);
-      resumeTimer = null;
-      if (active) stop(false);
+      await stop(false);
+      await start();
     }
-  });
+  );
 
-  window.addEventListener('beforeunload', () => {
-    const leader = readLeader();
-    if (leader && leader.id === TAB_ID) {
-      try {
-        localStorage.removeItem(LEADER_KEY);
-      } catch (error) {
-        // Не критично.
+  priceSelect.addEventListener(
+    'change',
+    () => {
+      const price = Number(
+        priceSelect.value
+      );
+
+      saveSettings({
+        maxPrice: price,
+        completed: false,
+      });
+
+      if (debug.running) {
+        log(
+          'Новый лимит применён: ' +
+          price.toLocaleString('ru-RU') +
+          ' ₽ за билет.\n' +
+          'Перезапуск не требуется.'
+        );
+      } else {
+        log(
+          'Цена сохранена: ' +
+          price.toLocaleString('ru-RU') +
+          ' ₽ за билет.\n' +
+          'Нажмите «Запустить».',
+          'idle'
+        );
       }
     }
-  });
+  );
+
+  /* ==================== АВТОЗАПУСК ==================== */
 
   const initialSettings = readSettings();
 
-  if (initialSettings.lastResult) {
-    setStatus(
-      'Последний результат',
-      initialSettings.lastResult.text || '',
-      'success'
-    );
-  }
-
-  if (!initialSettings.userStopped && !initialSettings.completed) {
+  if (
+    !initialSettings.userStopped &&
+    !initialSettings.completed
+  ) {
     saveSettings({
       enabled: true,
-      selectedShowKey: getSelectedShow().key,
+      selected: getSelectedShow().key,
+      maxPrice: getMaxPrice(),
     });
-    setStatus(
-      'Автозапуск включён',
-      getSelectedShow().label +
-      '\nОтдельно нажимать «Запускать» не нужно.',
-      'waiting'
-    );
-    setTimeout(() => start(true), 1000);
-  } else if (!initialSettings.lastResult) {
-    setStatus(
-      'Автозапуск отключён',
-      'Выберите сеанс или нажмите «Запустить».'
+
+    setTimeout(start, 300);
+  } else {
+    log(
+      'Автозапуск отключён. ' +
+      'Выберите сеанс и цену, ' +
+      'затем нажмите «Запустить».',
+      'idle'
     );
   }
 })();
