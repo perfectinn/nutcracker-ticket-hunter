@@ -1,6 +1,6 @@
 {
   "name": "nutcracker-ticket-hunter",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "Ловец билетов на «Щелкунчика»: userscript для бронирования от 1 до 4 соседних мест в Большом театре без автооплаты",
   "private": true,
   "keywords": [

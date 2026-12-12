@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ловец билетов на Щелкунчика
 // @namespace    local.bolshoi.ticket-hunter
-// @version      2.4.0
+// @version      2.5.0
 // @description  Выбирает сеанс, цену и количество, ждёт продажи и бронирует от 1 до 4 непосредственно соседних мест без оплаты
 // @author       perfectinn
 // @homepageURL  https://github.com/perfectinn/nutcracker-ticket-hunter
@@ -19,7 +19,7 @@
 (async function () {
   'use strict';
 
-  if (window.__bolshoiHunter?.version === '2.4.0') {
+  if (window.__bolshoiHunter?.version === '2.5.0') {
     return;
   }
 
@@ -35,6 +35,8 @@
       );
     }
   }
+
+  window.__bolshoiHunter?.disposeUI?.();
 
   const oldStore = document.querySelector('#app')?.__vue__?.$store;
 
@@ -221,59 +223,84 @@
   ].join(';');
 
   panel.innerHTML = `
-    <b>🎟 Ловец «Щелкунчика» 2.4.0</b>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <b class="bh-title" style="flex:1;cursor:move;user-select:none;touch-action:none">
+        🎟 Ловец «Щелкунчика» 2.5.0
+      </b>
+      <button
+        type="button"
+        class="bh-toggle"
+        aria-controls="bolshoi-hunter-controls"
+        style="min-width:32px;min-height:32px;padding:0;background:#282828;color:#fff;border:1px solid #777;border-radius:5px;font:18px Arial,sans-serif;cursor:pointer"
+      ></button>
+    </div>
 
-    <label style="display:block;margin:8px 0 3px;color:#ddd">
-      Дата и время:
-    </label>
+    <div id="bolshoi-hunter-controls">
 
-    <select
-      class="bh-show"
-      style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
-    ></select>
+      <label style="display:block;margin:8px 0 3px;color:#ddd">
+        Дата и время:
+      </label>
 
-    <label style="display:block;margin:8px 0 3px;color:#ddd">
-      Максимальная цена ЗА ОДИН БИЛЕТ:
-    </label>
+      <select
+        class="bh-show"
+        style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
+      ></select>
 
-    <select
-      class="bh-price"
-      style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
-    ></select>
+      <label style="display:block;margin:8px 0 3px;color:#ddd">
+        Максимальная цена ЗА ОДИН БИЛЕТ:
+      </label>
 
-    <label style="display:block;margin:8px 0 3px;color:#ddd">
-      Количество билетов:
-    </label>
-    <select
-      class="bh-count"
-      style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
-    >
-      <option value="1">1 билет</option>
-      <option value="2">2 соседних места</option>
-      <option value="3">3 соседних места</option>
-      <option value="4">4 соседних места</option>
-    </select>
-    <div
-      class="bh-target"
-      style="margin:8px 0;color:#ddd"
-    ></div>
+      <select
+        class="bh-price"
+        style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
+      ></select>
 
-    <div
-      class="bh-status"
-      style="white-space:pre-wrap;font-weight:bold;margin:8px 0"
-    ></div>
+      <label style="display:block;margin:8px 0 3px;color:#ddd">
+        Количество билетов:
+      </label>
+      <select
+        class="bh-count"
+        style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
+      >
+        <option value="1">1 билет</option>
+        <option value="2">2 соседних места</option>
+        <option value="3">3 соседних места</option>
+        <option value="4">4 соседних места</option>
+      </select>
+      <div
+        class="bh-target"
+        style="margin:8px 0;color:#ddd"
+      ></div>
 
-    <button
-      class="bh-start"
-      style="padding:6px 10px;background:#338a57;color:#fff;border:0;border-radius:5px;margin-right:7px;cursor:pointer"
-    >Запустить</button>
+      <div
+        class="bh-status"
+        style="white-space:pre-wrap;font-weight:bold;margin:8px 0"
+      ></div>
 
-    <button
-      class="bh-stop"
-      style="padding:6px 10px;background:#a44343;color:#fff;border:0;border-radius:5px;cursor:pointer"
-    >Остановить</button>
+      <button
+        class="bh-start"
+        style="padding:6px 10px;background:#338a57;color:#fff;border:0;border-radius:5px;margin-right:7px;cursor:pointer"
+      >Запустить</button>
+
+      <button
+        class="bh-stop"
+        style="padding:6px 10px;background:#a44343;color:#fff;border:0;border-radius:5px;cursor:pointer"
+      >Остановить</button>
+
+      <button
+        type="button"
+        class="bh-sound"
+        style="margin-top:8px;padding:6px 10px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px;cursor:pointer"
+      >Проверить звук</button>
+      <div class="bh-sound-status" role="status"></div>
+    </div>
   `;
 
+  const panelTitle = panel.querySelector('.bh-title');
+  const panelControls = panel.querySelector('#bolshoi-hunter-controls');
+  const toggleButton = panel.querySelector('.bh-toggle');
+  const soundButton = panel.querySelector('.bh-sound');
+  const soundStatus = panel.querySelector('.bh-sound-status');
   const showSelect = panel.querySelector('.bh-show');
   const priceSelect = panel.querySelector('.bh-price');
   const countSelect = panel.querySelector('.bh-count');
@@ -334,21 +361,77 @@
     );
   }
 
-  /* ==================== ПЕРЕТАСКИВАНИЕ ПАНЕЛИ ==================== */
+  /* ==================== СВОРАЧИВАНИЕ И ПЕРЕТАСКИВАНИЕ ==================== */
+
+  const uiListeners = new AbortController();
+  const uiOptions = { signal: uiListeners.signal };
+  let collapsed = false;
+  let bookingConfirmed = false;
+  let unwatchRoute;
+
+  function isCheckout(path) {
+    return /^\/checkout(?:\/|$)/.test(path);
+  }
+
+  function positionPanel(left, top) {
+    panel.style.left = Math.max(
+      0, Math.min(window.innerWidth - panel.offsetWidth, left)
+    ) + 'px';
+    panel.style.top = Math.max(
+      0, Math.min(window.innerHeight - panel.offsetHeight, top)
+    ) + 'px';
+  }
+
+  function keepPanelOnScreen() {
+    if (!panel.style.left) return;
+    const rect = panel.getBoundingClientRect();
+    positionPanel(rect.left, rect.top);
+  }
+
+  function setPanelCollapsed(value) {
+    const restoreFocus = value && panelControls.contains(document.activeElement);
+    collapsed = value;
+    panelControls.hidden = value;
+    panelTitle.hidden = value;
+    panel.style.width = value ? 'auto' : '360px';
+    panel.style.padding = value ? '4px' : '14px';
+
+    const label = value ? 'Развернуть панель' : 'Свернуть панель';
+    toggleButton.textContent = value ? (bookingConfirmed ? '✓' : '🎟') : '−';
+    toggleButton.title = value && bookingConfirmed
+      ? 'Билеты забронированы. ' + label
+      : label;
+    toggleButton.setAttribute('aria-label', toggleButton.title);
+    toggleButton.setAttribute('aria-expanded', String(!value));
+
+    keepPanelOnScreen();
+    if (restoreFocus) toggleButton.focus({ preventScroll: true });
+  }
+
+  function watchCheckoutRoute(app) {
+    const router = app?.$router;
+    if (unwatchRoute || !router?.afterEach) return;
+
+    unwatchRoute = router.afterEach((to, from) => {
+      if (isCheckout(to.path) && !isCheckout(from.path)) {
+        setPanelCollapsed(true);
+      }
+    });
+  }
+
+  const initialApp = document.querySelector('#app')?.__vue__;
+  const openedOnCheckout = isCheckout(
+    initialApp?.$route?.path || window.location.pathname
+  );
+  bookingConfirmed = openedOnCheckout && Boolean(readSettings().completed);
+  setPanelCollapsed(openedOnCheckout);
+  watchCheckoutRoute(initialApp);
+
+  toggleButton.addEventListener('click', () => setPanelCollapsed(!collapsed));
+  window.addEventListener('resize', keepPanelOnScreen, uiOptions);
+
   function makePanelDraggable() {
-    const title = panel.querySelector('b');
-    if (!title) return;
-
-    const handle = document.createElement('div');
-    title.parentNode.insertBefore(handle, title);
-    handle.appendChild(title);
-    handle.style.cssText = [
-      'cursor:move',
-      'user-select:none',
-      'touch-action:none',
-      'padding-bottom:7px',
-    ].join(';');
-
+    const handle = panelTitle;
     let drag = null;
 
     handle.addEventListener('pointerdown', (event) => {
@@ -368,12 +451,7 @@
 
     handle.addEventListener('pointermove', (event) => {
       if (!drag) return;
-      const maxLeft = window.innerWidth - panel.offsetWidth;
-      const maxTop = window.innerHeight - panel.offsetHeight;
-      const left = Math.max(0, Math.min(maxLeft, event.clientX - drag.x));
-      const top = Math.max(0, Math.min(maxTop, event.clientY - drag.y));
-      panel.style.left = left + 'px';
-      panel.style.top = top + 'px';
+      positionPanel(event.clientX - drag.x, event.clientY - drag.y);
     });
 
     const finishDrag = () => {
@@ -385,10 +463,78 @@
 
   makePanelDraggable();
 
+  /* ==================== ЗВУКОВОЕ ОПОВЕЩЕНИЕ ==================== */
+
+  let audioContext;
+  let bookingSoundEndsAt = 0;
+
+  function getAudioContext() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return null;
+    audioContext ??= new AudioContext();
+    return audioContext;
+  }
+
+  // Браузер может разрешить звук только после действия пользователя во вкладке.
+  function unlockAudio(event) {
+    if (!event.isTrusted || audioContext?.state === 'running') return;
+    try {
+      getAudioContext()?.resume().catch(() => {});
+    } catch (error) {
+      // Настройки браузера могут запрещать воспроизведение.
+    }
+  }
+
+  document.addEventListener('click', unlockAudio, { ...uiOptions, capture: true });
+  document.addEventListener('keydown', unlockAudio, { ...uiOptions, capture: true });
+
+  function playBookingSound() {
+    try {
+      const context = getAudioContext();
+      if (context?.state !== 'running') return false;
+
+      const start = context.currentTime + 0.02;
+      [659, 831, 1047].forEach((frequency, index) => {
+        const noteStart = start + index * 0.16;
+        const noteEnd = noteStart + 0.24;
+        const tone = context.createOscillator();
+        const volume = context.createGain();
+        tone.frequency.value = frequency;
+        volume.gain.setValueAtTime(0, noteStart);
+        volume.gain.linearRampToValueAtTime(0.25, noteStart + 0.025);
+        volume.gain.exponentialRampToValueAtTime(0.001, noteEnd);
+        tone.connect(volume).connect(context.destination);
+        tone.start(noteStart);
+        tone.stop(noteEnd);
+      });
+
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  soundButton.addEventListener('click', async () => {
+    soundStatus.textContent = 'Проверяю звук…';
+    let played = false;
+    try {
+      const context = getAudioContext();
+      if (context?.state === 'suspended') {
+        await Promise.race([context.resume(), sleep(500)]);
+      }
+      played = playBookingSound();
+    } catch (error) {
+      // Показываем результат проверки в панели.
+    }
+    soundStatus.textContent = played
+      ? 'Звуковое оповещение готово.'
+      : 'Звук недоступен. Проверьте настройки браузера и попробуйте снова.';
+  });
+
   /* ==================== ДИАГНОСТИКА ==================== */
 
   const debug = window.__bolshoiHunter = {
-    version: '2.4.0',
+    version: '2.5.0',
     state: 'boot',
     running: false,
     error: null,
@@ -396,6 +542,11 @@
     lastShowId: null,
     freeCount: 0,
     pairCount: 0,
+    disposeUI() {
+      uiListeners.abort();
+      unwatchRoute?.();
+      audioContext?.close().catch(() => {});
+    },
   };
 
   window.__bolshoiHunterPanel = panel;
@@ -419,7 +570,7 @@
       getMaxPrice().toLocaleString('ru-RU') +
       ' ₽/билет';
 
-    console.log('[BTH 2.4.0]', text);
+    console.log('[BTH 2.5.0]', text);
   }
 
   /* ==================== СОСТОЯНИЕ ==================== */
@@ -887,6 +1038,12 @@
       '\nОплатите заказ сразу: бронь временная.';
 
     log(description, 'success');
+    bookingConfirmed = true;
+    setPanelCollapsed(true);
+
+    if (playBookingSound()) {
+      bookingSoundEndsAt = performance.now() + 600;
+    }
 
     document.title =
       '✅ Щелкунчик — билеты забронированы';
@@ -910,14 +1067,19 @@
   function goToCheckout() {
     const vm = document.querySelector('#app')?.__vue__;
 
-    if (vm && vm.$router && vm.$route.path !== '/checkout') {
-      vm.$router.push('/checkout').catch(() => {
-        window.location.replace('/checkout');
-      });
-      return;
-    }
+    if (isCheckout(vm?.$route?.path || window.location.pathname)) return;
 
-    window.location.replace('/checkout');
+    const reloadCheckout = async () => {
+      const remainingSound = bookingSoundEndsAt - performance.now();
+      if (remainingSound > 0) await sleep(remainingSound);
+      window.location.replace('/checkout');
+    };
+
+    if (vm?.$router) {
+      vm.$router.push('/checkout').catch(reloadCheckout);
+    } else {
+      reloadCheckout();
+    }
   }
 
   /* ==================== ОЖИДАНИЕ ПРОДАЖ ==================== */
@@ -1577,6 +1739,8 @@
         );
       }
 
+      watchCheckoutRoute(vm);
+
       if (Date.now() < SALE_AT) {
         log(
           '⏳ Ожидаю начала продаж\n' +
@@ -1741,6 +1905,11 @@
     });
 
     setTimeout(start, 300);
+  } else if (bookingConfirmed) {
+    log(
+      '✅ Билеты забронированы. Проверьте места и завершите покупку.',
+      'success'
+    );
   } else {
     log(
       'Автозапуск отключён. ' +
