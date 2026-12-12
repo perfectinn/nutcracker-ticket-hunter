@@ -10,6 +10,8 @@ Userscript для Tampermonkey и Violentmonkey, который ожидает �
 
 **[⬇️ Установить скрипт](https://raw.githubusercontent.com/perfectinn/nutcracker-ticket-hunter/main/nutcracker-ticket-hunter.user.js)**
 
+![Панель ловца билетов с выбором трёх мест рядом и переключателем «Разрешить места врозь»](docs/panel.png)
+
 ## Содержание
 
 - [Возможности](#возможности)
