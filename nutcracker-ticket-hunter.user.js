@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Ловец билетов на Щелкунчика
 // @namespace    local.bolshoi.ticket-hunter
-// @version      2.5.0
-// @description  Выбирает сеанс, цену и количество, ждёт продажи и бронирует от 1 до 4 непосредственно соседних мест без оплаты
+// @version      2.6.0
+// @description  Выбирает сеанс, цену и количество, ждёт продажи и бронирует от 1 до 4 мест рядом или по выбору пользователя врозь без оплаты
 // @author       perfectinn
 // @homepageURL  https://github.com/perfectinn/nutcracker-ticket-hunter
 // @supportURL   https://github.com/perfectinn/nutcracker-ticket-hunter/issues
@@ -19,7 +19,7 @@
 (async function () {
   'use strict';
 
-  if (window.__bolshoiHunter?.version === '2.5.0') {
+  if (window.__bolshoiHunter?.version === '2.6.0') {
     return;
   }
 
@@ -168,7 +168,7 @@
   function ticketCountText(count = getTicketCount()) {
     return count === 1
       ? '1 билет'
-      : count + ' соседних места';
+      : count + (readSettings().allowSplit === true ? ' билета' : ' места рядом');
   }
 
   function sleep(ms) {
@@ -203,95 +203,94 @@
   const panel = document.createElement('div');
   panel.id = 'bolshoi-hunter-v4';
 
-  panel.style.cssText = [
-    'position:fixed',
-    'right:16px',
-    'bottom:16px',
-    'z-index:2147483647',
-    'width:360px',
-    'max-width:calc(100vw - 32px)',
-    'max-height:calc(100vh - 32px)',
-    'overflow-y:auto',
-    'box-sizing:border-box',
-    'padding:14px',
-    'background:rgba(21,21,21,.97)',
-    'color:#fff',
-    'border:2px solid #c7a15a',
-    'border-radius:10px',
-    'font:13px/1.4 Arial,sans-serif',
-    'box-shadow:0 5px 25px rgba(0,0,0,.5)',
-  ].join(';');
-
   panel.innerHTML = `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <b class="bh-title" style="flex:1;cursor:move;user-select:none;touch-action:none">
-        🎟 Ловец «Щелкунчика» 2.5.0
-      </b>
-      <button
-        type="button"
-        class="bh-toggle"
-        aria-controls="bolshoi-hunter-controls"
-        style="min-width:32px;min-height:32px;padding:0;background:#282828;color:#fff;border:1px solid #777;border-radius:5px;font:18px Arial,sans-serif;cursor:pointer"
-      ></button>
+    <style>
+      #bolshoi-hunter-v4 {
+        position:fixed; right:16px; bottom:16px; z-index:2147483647;
+        max-width:calc(100vw - 32px); max-height:calc(100dvh - 32px); overflow:auto;
+        border-radius:20px; background:#fffaf3; color:#33252a; color-scheme:light;
+        box-shadow:0 12px 48px #29102038,0 1px 5px #29102020;
+        font:14px/1.4 system-ui,sans-serif; text-align:left;
+      }
+      #bolshoi-hunter-v4, #bolshoi-hunter-v4 * { box-sizing:border-box }
+      #bolshoi-hunter-v4 [hidden] { display:none!important }
+      #bolshoi-hunter-v4 :is(button,select) {
+        font:inherit; border:0; border-radius:10px; cursor:pointer; margin:0;
+        padding:9px 10px; background:#f4e9e4; color:#73233c; font-weight:600;
+      }
+      #bolshoi-hunter-v4 button:hover { filter:brightness(.93) }
+      #bolshoi-hunter-v4 :focus-visible { outline:2px solid #ca8731; outline-offset:2px }
+      #bolshoi-hunter-v4 .bh-head {
+        display:flex; align-items:center; background:linear-gradient(115deg,#47162c,#872c48);
+        color:#fff9ef; padding:14px 16px; gap:8px;
+      }
+      #bolshoi-hunter-v4 .bh-title {
+        flex:1; cursor:move; user-select:none; touch-action:none;
+        font: bold 24px/1.15 Georgia,serif;
+      }
+      #bolshoi-hunter-v4 .bh-title small {
+        display:block; font:600 10px/1.5 system-ui,sans-serif; text-transform:uppercase;
+        letter-spacing:1.6px; color:#f2cfa0; margin-bottom:2px;
+      }
+      #bolshoi-hunter-v4 .bh-toggle {
+        width:34px; height:34px; padding:0; background:#ffffff20; color:white; font-size:20px;
+      }
+      #bolshoi-hunter-v4.bh-mini .bh-head { padding:5px }
+      #bolshoi-hunter-v4 #bolshoi-hunter-controls { padding:16px; display:grid; gap:13px }
+      #bolshoi-hunter-v4 label { display:block; margin:0; font:600 12px/1.4 system-ui; color:#614c53 }
+      #bolshoi-hunter-v4 select {
+        display:block; width:100%; min-width:0; margin-top:5px; background:white;
+        border:1px solid #e4d7cf; font:500 14px system-ui; color:#302329;
+      }
+      #bolshoi-hunter-v4 .bh-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+      #bolshoi-hunter-v4 .bh-option { display:flex; gap:10px; align-items:center; cursor:pointer }
+      #bolshoi-hunter-v4 .bh-option span { flex:1; font-size:13px }
+      #bolshoi-hunter-v4 .bh-option small { display:block; font:400 12px/1.45 system-ui; color:#726067 }
+      #bolshoi-hunter-v4 .bh-split {
+        appearance:none; width:40px; height:24px; border-radius:20px; border:none;
+        padding:3px; margin:0; background:#c5b9b6; cursor:pointer;
+      }
+      #bolshoi-hunter-v4 .bh-split::before {
+        content:""; display:block; width:18px; height:18px; border-radius:50%; background:white;
+        box-shadow:0 1px 3px #0003;
+      }
+      #bolshoi-hunter-v4 .bh-split:checked { background:#812643 }
+      #bolshoi-hunter-v4 .bh-split:checked::before { transform:translateX(16px) }
+      #bolshoi-hunter-v4 .bh-status {
+        white-space:pre-line; background:#f5eee6; padding:10px 12px; border-radius:10px;
+        font:500 13px/1.5 system-ui; overflow-wrap:anywhere;
+      }
+      #bolshoi-hunter-v4 .bh-start { background:#79213e; color:white }
+      #bolshoi-hunter-v4 .bh-sound-status { font-size:12px; text-align:center }
+      #bolshoi-hunter-v4 .bh-sound-status:empty { display:none }
+    </style>
+    <div class="bh-head">
+      <div class="bh-title"><small>Ловец билетов</small>Щелкунчик</div>
+      <button type="button" class="bh-toggle" aria-controls="bolshoi-hunter-controls"></button>
     </div>
-
     <div id="bolshoi-hunter-controls">
-
-      <label style="display:block;margin:8px 0 3px;color:#ddd">
-        Дата и время:
+      <label>Дата и время<select class="bh-show"></select></label>
+      <div class="bh-row">
+        <label>Лимит за билет<select class="bh-price"></select></label>
+        <label>Места
+          <select class="bh-count">
+            <option value="1">1 билет</option>
+            <option value="2">2 рядом</option>
+            <option value="3">3 рядом</option>
+            <option value="4">4 рядом</option>
+          </select>
+        </label>
+      </div>
+      <label class="bh-option">
+        <span>Разрешить места врозь<small>Сначала ищем рядом, затем в любых рядах и секциях.</small></span>
+        <input type="checkbox" role="switch" class="bh-split" aria-label="Разрешить места врозь">
       </label>
-
-      <select
-        class="bh-show"
-        style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
-      ></select>
-
-      <label style="display:block;margin:8px 0 3px;color:#ddd">
-        Максимальная цена ЗА ОДИН БИЛЕТ:
-      </label>
-
-      <select
-        class="bh-price"
-        style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
-      ></select>
-
-      <label style="display:block;margin:8px 0 3px;color:#ddd">
-        Количество билетов:
-      </label>
-      <select
-        class="bh-count"
-        style="width:100%;padding:6px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px"
-      >
-        <option value="1">1 билет</option>
-        <option value="2">2 соседних места</option>
-        <option value="3">3 соседних места</option>
-        <option value="4">4 соседних места</option>
-      </select>
-      <div
-        class="bh-target"
-        style="margin:8px 0;color:#ddd"
-      ></div>
-
-      <div
-        class="bh-status"
-        style="white-space:pre-wrap;font-weight:bold;margin:8px 0"
-      ></div>
-
-      <button
-        class="bh-start"
-        style="padding:6px 10px;background:#338a57;color:#fff;border:0;border-radius:5px;margin-right:7px;cursor:pointer"
-      >Запустить</button>
-
-      <button
-        class="bh-stop"
-        style="padding:6px 10px;background:#a44343;color:#fff;border:0;border-radius:5px;cursor:pointer"
-      >Остановить</button>
-
-      <button
-        type="button"
-        class="bh-sound"
-        style="margin-top:8px;padding:6px 10px;background:#282828;color:#fff;border:1px solid #777;border-radius:5px;cursor:pointer"
-      >Проверить звук</button>
+      <div class="bh-status" role="status"></div>
+      <div class="bh-row">
+        <button type="button" class="bh-start">Запустить</button>
+        <button type="button" class="bh-stop">Остановить</button>
+        <button type="button" class="bh-sound">Проверить звук</button>
+      </div>
       <div class="bh-sound-status" role="status"></div>
     </div>
   `;
@@ -305,7 +304,24 @@
   const priceSelect = panel.querySelector('.bh-price');
   const countSelect = panel.querySelector('.bh-count');
   const statusNode = panel.querySelector('.bh-status');
-  const targetNode = panel.querySelector('.bh-target');
+  const splitToggle = panel.querySelector('.bh-split');
+  const splitOption = panel.querySelector('.bh-option');
+  splitToggle.checked = readSettings().allowSplit === true;
+  splitOption.hidden = getTicketCount() === 1;
+  function updateSeatLabels() {
+    for (const option of countSelect.options) {
+      if (option.value === '1') continue;
+      option.textContent = option.value + (splitToggle.checked ? ' билета' : ' рядом');
+    }
+  }
+
+  updateSeatLabels();
+  splitToggle.addEventListener('change', () => {
+    updateSeatLabels();
+    saveSettings({ allowSplit: splitToggle.checked });
+    if (bookingConfirmed) return;
+    log(splitToggle.checked ? 'Сначала ищем рядом. Можно врозь.' : 'Только соседние места.', 'idle');
+  });
   const startButton = panel.querySelector('.bh-start');
   const stopButton = panel.querySelector('.bh-stop');
 
@@ -321,7 +337,7 @@
     option.value = String(price);
     option.textContent =
       price.toLocaleString('ru-RU') +
-      ' ₽ за билет';
+      ' ₽';
 
     priceSelect.appendChild(option);
   }
@@ -334,7 +350,7 @@
     option.value = String(getMaxPrice());
     option.textContent =
       getMaxPrice().toLocaleString('ru-RU') +
-      ' ₽ за билет';
+      ' ₽';
 
     priceSelect.appendChild(option);
   }
@@ -394,7 +410,7 @@
     panelControls.hidden = value;
     panelTitle.hidden = value;
     panel.style.width = value ? 'auto' : '360px';
-    panel.style.padding = value ? '4px' : '14px';
+    panel.classList.toggle('bh-mini', value);
 
     const label = value ? 'Развернуть панель' : 'Свернуть панель';
     toggleButton.textContent = value ? (bookingConfirmed ? '✓' : '🎟') : '−';
@@ -534,7 +550,7 @@
   /* ==================== ДИАГНОСТИКА ==================== */
 
   const debug = window.__bolshoiHunter = {
-    version: '2.5.0',
+    version: '2.6.0',
     state: 'boot',
     running: false,
     error: null,
@@ -558,19 +574,13 @@
     statusNode.textContent = text;
 
     statusNode.style.color =
-      kind === 'error' ? '#ff8989' :
-      kind === 'success' ? '#7ee2a2' :
-      kind === 'idle' ? '#fff' :
-      '#e7c77e';
+      kind === 'error' ? '#a31c37' :
+      kind === 'success' ? '#116344' : '#544047';
+    startButton.hidden = debug.running;
+    stopButton.hidden = !debug.running;
+    keepPanelOnScreen();
 
-    targetNode.textContent =
-      getSelectedShow().label +
-      ' · ' + ticketCountText() +
-      ' · до ' +
-      getMaxPrice().toLocaleString('ru-RU') +
-      ' ₽/билет';
-
-    console.log('[BTH 2.5.0]', text);
+    console.log('[BTH 2.6.0]', text);
   }
 
   /* ==================== СОСТОЯНИЕ ==================== */
@@ -1019,9 +1029,12 @@
       ticketCount: chosen.length,
     });
 
+    const ordered = chosen.slice().sort((a, b) => parseInt(a.seatNumber, 10) - parseInt(b.seatNumber, 10));
+    const together = ordered.every((seat, i) => i === 0 || adjacent(ordered[i - 1], seat));
     const description =
       '✅ Забронировано билетов: ' + chosen.length + '!\n' +
-      (chosen.length > 1 ? 'Все места непосредственно соседние.\n' : '') +
+      (!together
+        ? 'Обратите внимание, места врозь.\n' : '') +
       selectedShow.label + '\n' +
       chosen.map((seat) => {
         return [
@@ -1532,6 +1545,7 @@
           return;
         }
 
+        if (held.length) return;
         booking = true;
 
         try {
@@ -1547,36 +1561,47 @@
           debug.lastCheckAt =
             new Date().toISOString();
 
+          debug.updates = updates;
           debug.freeCount = free.length;
           debug.pairCount = groups.length;
           debug.groupCount = groups.length;
-          const groupStatus = count === 1
-            ? 'Подходящих одиночных мест: '
-            : 'Групп по ' + count + ' соседних мест: ';
-
           log(
-            'Сеанс: ' + targetShowId +
-            '\nЛимит: ' + limit + ' ₽/билет' +
-            '\nОбновлений схемы от сайта: ' + updates +
-            '\nСвободных мест в бюджете: ' + free.length +
-            '\nКоличество: ' + ticketCountText(count) +
-            '\n' + groupStatus + groups.length +
-            '\nОбновлено: ' +
-            new Date().toLocaleTimeString('ru-RU')
+            'Ищу билеты · ' + new Date().toLocaleTimeString('ru-RU') +
+            '\nВ бюджете мест: ' + free.length +
+            (count > 1 ? ' · Групп рядом: ' + groups.length : '')
           );
 
-          for (const group of groups.slice(0, 20)) {
-            const capturedNow = [];
-            let complete = true;
+          const rejected = new Set();
+          const allowSplit = () => count > 1 && splitToggle.checked &&
+            readSettings().allowSplit === true;
 
-            for (const seat of group.seats) {
-              if (!alive()) {
-                if (capturedNow.length) {
-                  await releaseSeats(capturedNow);
-                }
-
-                return;
+          // Сначала пробуем обычные группы. В конце — один проход по разным местам.
+          const attempts = groups.slice(0, 20);
+          if (allowSplit()) {
+            const unique = new Map();
+            for (const seat of free) {
+              if (seat.seatId != null && ticketId(seat) != null) {
+                unique.set(String(seat.seatId), seat);
               }
+            }
+            if (unique.size >= count) {
+              attempts.push({
+                split: true,
+                seats: [...unique.values()].sort((a, b) => b.ticketPrice - a.ticketPrice),
+              });
+            }
+          }
+
+          for (const group of attempts) {
+            const capturedNow = [];
+            const candidates = group.seats.filter(seat => !rejected.has(String(seat.seatId)));
+            if (candidates.length < count) continue;
+
+            const permitted = () => alive() && getTicketCount() === count &&
+              (!group.split || allowSplit());
+            for (const seat of candidates.slice(0, 20)) {
+              if (!permitted() || capturedNow.length === count) break;
+              if (Number(seat.ticketPrice) > getMaxPrice()) continue;
 
               const locked = await lockSeat(
                 seat,
@@ -1585,7 +1610,8 @@
               );
 
               if (!locked) {
-                complete = false;
+                rejected.add(String(seat.seatId));
+                if (group.split) continue;
                 break;
               }
 
@@ -1601,12 +1627,12 @@
               ).catch(() => {});
             }
 
-            if (complete) {
+            if (capturedNow.length === count && permitted()) {
               settled = true;
               unsubscribeAll();
 
               await finish(
-                group.seats,
+                capturedNow,
                 targetShowId,
                 selectedShow
               );
@@ -1615,10 +1641,10 @@
               return;
             }
 
-            // Второе место не удалось захватить —
-            // освобождаем первое из этой попытки.
+            // Освобождаем неполный набор перед следующей попыткой.
             if (capturedNow.length) {
-              await releaseSeats(capturedNow);
+              await releaseSeats(capturedNow.filter(seat => held.includes(seat)));
+              if (held.length) return;
             }
           }
         } catch (error) {
@@ -1700,6 +1726,8 @@
     cancel();
 
     debug.running = true;
+    bookingConfirmed = false;
+    if (collapsed) setPanelCollapsed(true);
     debug.error = null;
 
     const currentRunId = runId;
@@ -1868,6 +1896,7 @@
 
   countSelect.addEventListener('change', () => {
     const count = Number(countSelect.value);
+    splitOption.hidden = count === 1;
     saveSettings({
       ticketCount: count,
       completed: false,
