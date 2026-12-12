@@ -1,7 +1,7 @@
 # 🎟 Ловец билетов на Щелкунчика
 
 [![Проверка](https://github.com/perfectinn/nutcracker-ticket-hunter/actions/workflows/check.yml/badge.svg)](https://github.com/perfectinn/nutcracker-ticket-hunter/actions/workflows/check.yml)
-[![Версия](https://img.shields.io/github/v/release/perfectinn/nutcracker-ticket-hunter?label=версия)](https://github.com/perfectinn/nutcracker-ticket-hunter/releases)
+[![Версия](https://img.shields.io/github/package-json/v/perfectinn/nutcracker-ticket-hunter/main?label=версия)](https://github.com/perfectinn/nutcracker-ticket-hunter/blob/main/CHANGELOG.md)
 [![Лицензия: MIT](https://img.shields.io/badge/лицензия-MIT-green.svg)](LICENSE)
 
 Userscript для Tampermonkey и Violentmonkey, который ожидает открытия
