@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Ловец билетов на Щелкунчика
 // @namespace    local.bolshoi.ticket-hunter
-// @version      2.6.0
+// @version      2.7.0
 // @description  Выбирает сеанс, цену и количество, ждёт продажи и бронирует от 1 до 4 мест рядом или по выбору пользователя врозь без оплаты
 // @author       perfectinn
 // @homepageURL  https://github.com/perfectinn/nutcracker-ticket-hunter
@@ -19,7 +19,7 @@
 (async function () {
   'use strict';
 
-  if (window.__bolshoiHunter?.version === '2.6.0') {
+  if (window.__bolshoiHunter?.version === '2.7.0') {
     return;
   }
 
@@ -107,6 +107,7 @@
     30000,
     40000,
     50000,
+    60000,
   ];
 
   /* ==================== СОХРАНЕНИЕ НАСТРОЕК ==================== */
@@ -263,6 +264,16 @@
       #bolshoi-hunter-v4 .bh-start { background:#79213e; color:white }
       #bolshoi-hunter-v4 .bh-sound-status { font-size:12px; text-align:center }
       #bolshoi-hunter-v4 .bh-sound-status:empty { display:none }
+      #bolshoi-hunter-v4 .bh-split { flex-shrink:0 }
+      #bolshoi-hunter-v4 summary { font-weight:600; cursor:pointer; color:#79213e }
+      #bolshoi-hunter-v4 details label { margin-top:9px }
+      #bolshoi-hunter-v4 .bh-person input {
+        width:100%; background:white; color:#302329; padding:7px; font:14px system-ui;
+        border:1px solid #e4d7cf; border-radius:8px; margin-top:4px;
+      }
+      #bolshoi-hunter-v4 .bh-offer { white-space:pre-line; font:500 14px/1.45 system-ui; margin-bottom:10px }
+      #bolshoi-hunter-v4 .bh-yes { background:#79213e; color:white }
+      #bolshoi-hunter-v4 .bh-offer-box { grid-row:1; padding-bottom:12px; border-bottom:1px solid #e4d7cf }
     </style>
     <div class="bh-head">
       <div class="bh-title"><small>Ловец билетов</small>Щелкунчик</div>
@@ -285,6 +296,26 @@
         <span>Разрешить места врозь<small>Сначала ищем рядом, затем в любых рядах и секциях.</small></span>
         <input type="checkbox" role="switch" class="bh-split" aria-label="Разрешить места врозь">
       </label>
+      <label class="bh-option">
+        <span>Спросить перед бронью<small>Сигнал и выбор, когда появятся места</small></span>
+        <input type="checkbox" class="bh-split bh-ask" role="switch" checked>
+      </label>
+      <details>
+        <summary>Быстрое оформление</summary>
+        <label><input type="checkbox" class="bh-fill"> Заполнить данные зрителей</label>
+        <div class="bh-profiles" hidden>
+          <small>Данные хранятся до перезагрузки вкладки. Введите их в порядке билетов.</small>
+          <div class="bh-people"></div>
+          <label><input type="checkbox" class="bh-pay"> Перейти к оплате после подтверждения мест</label>
+        </div>
+      </details>
+      <div class="bh-offer-box" hidden>
+        <div class="bh-offer" role="alert"></div>
+        <div class="bh-row">
+          <button type="button" class="bh-yes">Забронировать</button>
+          <button type="button" class="bh-no">Пропустить</button>
+        </div>
+      </div>
       <div class="bh-status" role="status"></div>
       <div class="bh-row">
         <button type="button" class="bh-start">Запустить</button>
@@ -304,7 +335,45 @@
   const priceSelect = panel.querySelector('.bh-price');
   const countSelect = panel.querySelector('.bh-count');
   const statusNode = panel.querySelector('.bh-status');
-  const splitToggle = panel.querySelector('.bh-split');
+  const splitToggle = panel.querySelector('.bh-option .bh-split');
+  const ask = panel.querySelector('.bh-ask');
+  const offerBox = panel.querySelector('.bh-offer-box');
+  const offerText = panel.querySelector('.bh-offer');
+  const accept = panel.querySelector('.bh-yes');
+  const decline = panel.querySelector('.bh-no');
+  const fill = panel.querySelector('.bh-fill');
+  const pay = panel.querySelector('.bh-pay');
+  const profiles = panel.querySelector('.bh-profiles');
+  ask.checked = readSettings().askBeforeBooking !== false;
+  ask.addEventListener('change', () => {
+    saveSettings({ askBeforeBooking: ask.checked });
+    if (!ask.checked) pay.checked = false;
+    pay.disabled = !ask.checked;
+  });
+  pay.disabled = !ask.checked;
+  fill.addEventListener('change', () => {
+    profiles.hidden = !fill.checked;
+    if (!fill.checked) pay.checked = false;
+  });
+
+  const people = Array.from({ length: 4 }, (_, index) => {
+    const row = document.createElement('div');
+    row.className = 'bh-person';
+    row.innerHTML = `
+      <label>Зритель ${index + 1}
+        <input autocomplete="off" placeholder="Фамилия Имя Отчество">
+      </label>
+      <input autocomplete="off" aria-label="Документ зрителя ${index + 1}" placeholder="Серия и номер документа">
+    `;
+    panel.querySelector('.bh-people').appendChild(row);
+    return row;
+  });
+
+  function showPeople() {
+    people.forEach((row, i) => { row.hidden = i >= getTicketCount(); });
+  }
+
+  showPeople();
   const splitOption = panel.querySelector('.bh-option');
   splitToggle.checked = readSettings().allowSplit === true;
   splitOption.hidden = getTicketCount() === 1;
@@ -504,13 +573,13 @@
   document.addEventListener('click', unlockAudio, { ...uiOptions, capture: true });
   document.addEventListener('keydown', unlockAudio, { ...uiOptions, capture: true });
 
-  function playBookingSound() {
+  function playBookingSound(notes = [659, 831, 1047]) {
     try {
       const context = getAudioContext();
       if (context?.state !== 'running') return false;
 
       const start = context.currentTime + 0.02;
-      [659, 831, 1047].forEach((frequency, index) => {
+      notes.forEach((frequency, index) => {
         const noteStart = start + index * 0.16;
         const noteEnd = noteStart + 0.24;
         const tone = context.createOscillator();
@@ -550,7 +619,7 @@
   /* ==================== ДИАГНОСТИКА ==================== */
 
   const debug = window.__bolshoiHunter = {
-    version: '2.6.0',
+    version: '2.7.0',
     state: 'boot',
     running: false,
     error: null,
@@ -580,7 +649,7 @@
     stopButton.hidden = !debug.running;
     keepPanelOnScreen();
 
-    console.log('[BTH 2.6.0]', text);
+    console.log('[BTH 2.7.0]', text);
   }
 
   /* ==================== СОСТОЯНИЕ ==================== */
@@ -1003,7 +1072,8 @@
   async function finish(
     tickets,
     targetShowId,
-    selectedShow
+    selectedShow,
+    approved
   ) {
     const chosen = tickets.slice();
 
@@ -1074,6 +1144,117 @@
 
     // Переход выполняется только ПОСЛЕ успешной брони.
     goToCheckout();
+    if (fill.checked) prepareCheckout(chosen, sum, approved && pay.checked);
+  }
+
+  // Работаем только с видимой формой оформления после собственной брони.
+  function checkoutFields(form, count) {
+    const fields = new Map();
+    for (const input of form.querySelectorAll('input')) {
+      if (!input.getClientRects().length || input.disabled || input.readOnly ||
+          !['text', 'tel', 'number'].includes(input.type)) continue;
+      const label = [
+        input.getAttribute('aria-label'), input.labels?.[0]?.textContent,
+        input.placeholder, input.name, input.autocomplete,
+      ].filter(Boolean).map(value => value.toLowerCase().replace(/[*:]/g, '').trim());
+      const key = Object.keys(fieldNames).find(name =>
+        label.some(value => fieldNames[name].includes(value))
+      );
+      if (!key) continue;
+      if (!fields.has(key)) fields.set(key, []);
+      fields.get(key).push(input);
+    }
+    if (![...fields.values()].every(list => list.length === count)) return null;
+    if (!fields.has('full') && !(fields.has('first') && fields.has('last'))) return null;
+    return fields;
+  }
+
+  const fieldNames = {
+    full: ['фио', 'ф.и.о.', 'фамилия имя отчество', 'фио зрителя', 'fullname'],
+    first: ['имя', 'given-name', 'firstname'],
+    last: ['фамилия', 'family-name', 'lastname', 'surname'],
+    middle: ['отчество', 'additional-name', 'middlename', 'patronymic'],
+    document: ['серия и номер документа', 'серия и номер паспорта', 'серия и номер'],
+    series: ['серия документа', 'серия паспорта', 'серия'],
+    number: ['номер документа', 'номер паспорта'],
+  };
+
+  function checkoutValues(fields) {
+    const values = new Map();
+    for (const [key, inputs] of fields) {
+      for (const [index, input] of inputs.entries()) {
+        const [nameInput, documentInput] = people[index].querySelectorAll('input');
+        const full = nameInput.value.trim();
+        const [last, first, ...middle] = full.split(/\s+/);
+        if (!first) return null;
+        const document = documentInput.value.trim();
+        const parts = document.split(/\s+/);
+        const series = fields.has('series') ? parts.shift() : '';
+        const data = { full, first, last, middle: middle.join(' '), document, series, number: parts.join('') };
+        const value = data[key];
+        if (!value && (input.required || key !== 'middle')) return null;
+        if (input.value && input.value !== value) return null;
+        if (input.maxLength > 0 && value.length > input.maxLength) return null;
+        values.set(input, value);
+      }
+    }
+    return values;
+  }
+
+  async function prepareCheckout(tickets, sum, redirect) {
+    const run = runId;
+    let entered = false;
+    for (let attempt = 0; attempt < 50; attempt++) {
+      await sleep(200);
+      if (run !== runId || !panel.isConnected || !fill.checked) return;
+      if (!isCheckout(window.location.pathname)) {
+        if (entered) return;
+        continue;
+      }
+      entered = true;
+      const forms = [...document.querySelectorAll('#app form')].filter(form => form.getClientRects().length);
+      const matches = forms.map(form => ({ form, fields: checkoutFields(form, tickets.length) }))
+        .filter(item => item.fields);
+      if (matches.length !== 1) continue;
+      const [{ form, fields }] = matches;
+      const values = checkoutValues(fields);
+      if (!values) break;
+
+      for (const [input, value] of values) {
+        if (input.value === value) continue;
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      if (!redirect) {
+        statusNode.textContent += '\nПроверьте заполненные данные зрителей перед оплатой.';
+        return;
+      }
+      await sleep(400);
+      if (run !== runId || !panel.isConnected || !pay.checked || !fill.checked ||
+          !form.isConnected || !isCheckout(window.location.pathname)) return;
+      const correct = [...values].every(([input, value]) => input.isConnected && input.value === value);
+      const text = form.innerText.replace(/[\u00a0\u202f]/g, ' ');
+      const totals = [...text.matchAll(/(?:итого|к оплате)\s*:?\s*([\d ]+)(?:[,.]00)?\s*(?:₽|руб)/gi)];
+      const totalMatches = totals.length === 1 && Number(totals[0][1].replace(/ /g, '')) === sum;
+      const seats = [...text.matchAll(/ряд\s*(\d+)[,\s·]+место\s*(\d+)\b/gi)];
+      const seatsMatch = seats.length === tickets.length && tickets.every((ticket, i) =>
+        seats[i][1] === String(ticket.seatRow) && seats[i][2] === String(ticket.seatNumber)
+      );
+      const buttons = [...form.querySelectorAll('button')].filter(button =>
+        button.getClientRects().length && !button.matches(':disabled,[aria-disabled="true"]') &&
+        /^перейти к оплате$/i.test(button.innerText.trim())
+      );
+      if (correct && totalMatches && seatsMatch && buttons.length === 1 && form.checkValidity()) {
+        buttons[0].click();
+        return;
+      }
+      break;
+    }
+    toggleButton.textContent = '!';
+    toggleButton.title = 'Проверьте форму и продолжите оформление вручную';
+    toggleButton.setAttribute('aria-label', toggleButton.title);
+    statusNode.textContent += '\nПроверьте данные зрителей и продолжите оформление вручную.';
   }
 
   // Открывает корзину через Vue Router, без полной перезагрузки страницы.
@@ -1476,6 +1657,64 @@
       let pending = null;
       let lastPayload = null;
       let updates = 0;
+      let offered = '';
+      const skipped = new Set();
+      let previousTitle = '';
+      const alertTitle = '🎟 Появились билеты на «Щелкунчика»';
+
+      function clearOffer() {
+        if (document.title === alertTitle) document.title = previousTitle;
+        offered = '';
+        offerBox.hidden = true;
+        accept.onclick = null;
+        decline.onclick = null;
+      }
+
+      function resetOffer() {
+        skipped.clear();
+        clearOffer();
+      }
+
+      const preferences = [priceSelect, countSelect, splitToggle, ask, fill, pay];
+      preferences.forEach(node => node.addEventListener('change', resetOffer));
+      unsubscribers.push(() => {
+        resetOffer();
+        preferences.forEach(node => node.removeEventListener('change', resetOffer));
+      });
+
+      function showOffer(key, seats, payload) {
+        if (key === offered || skipped.has(key)) return;
+        clearOffer();
+        offered = key;
+        previousTitle = document.title;
+        document.title = alertTitle;
+        const total = seats.reduce((sum, seat) => sum + Number(seat.ticketPrice), 0);
+        const lines = seats.map(seat => [
+          seat.hallRegionName, seat.hallSectionName,
+          seat.seatRow != null ? 'ряд ' + seat.seatRow : '',
+          'место ' + seat.seatNumber, seat.ticketPrice + ' ₽',
+        ].filter(Boolean).join(' · '));
+        offerText.textContent = [
+          'Появились билеты! Забронировать?', selectedShow.label, ...lines,
+          'Итого ' + total.toLocaleString('ru-RU') + ' ₽',
+          pay.checked ? 'После заполнения откроется страница оплаты.' : '',
+        ].filter(Boolean).join('\n');
+        offerBox.hidden = false;
+        setPanelCollapsed(false);
+        panel.scrollTop = 0;
+        playBookingSound([880, 1175]);
+        accept.onclick = () => {
+          if (offered !== key || !alive()) return;
+          clearOffer();
+          log('Проверяю выбранные места…');
+          tryBook(payload, key);
+        };
+        decline.onclick = () => {
+          skipped.add(key);
+          clearOffer();
+          log('Пропустили эти места. Продолжаю поиск.');
+        };
+      }
       let settled = false;
 
       const alive = () => {
@@ -1515,7 +1754,7 @@
         clearInterval(aliveCheck);
       });
 
-      async function tryBook(payload) {
+      async function tryBook(payload, approvedKey = null) {
         // Пока идёт попытка брони, новую не начинаем,
         // а запоминаем последнее обновление.
         if (booking) {
@@ -1532,12 +1771,14 @@
         );
 
         if (matches === false) {
+          resetOffer();
           return;
         }
 
         const seats = readOpenedSeats();
 
         if (!Array.isArray(seats)) {
+          resetOffer();
           log(
             waitingText +
             '\nСхема мест в хранилище сайта не найдена.'
@@ -1552,7 +1793,8 @@
           const limit = getMaxPrice();
 
           const free = seats.filter((seat) => {
-            return isFreeSeat(seat, limit);
+            const id = showId(seat);
+            return (id == null || String(id) === String(targetShowId)) && isFreeSeat(seat, limit);
           });
 
           const count = getTicketCount();
@@ -1592,12 +1834,45 @@
             }
           }
 
+          if (ask.checked) {
+            if (!attempts.length) {
+              if (approvedKey || offered) log('Эти места уже недоступны. Продолжаю поиск.');
+              resetOffer();
+              return;
+            }
+            const choices = attempts.map(group => {
+              const selected = group.seats.slice(0, count);
+              const key = JSON.stringify(selected.map(seat => [
+                seat.seatId, ticketId(seat), seat.ticketPrice, seat.seatNumber,
+                seat.seatRow, seat.hallSectionId, seat.hallRegionId,
+              ]));
+              return { group, selected, key };
+            });
+            for (const key of skipped) {
+              if (!choices.some(choice => choice.key === key)) skipped.delete(key);
+            }
+            const choice = choices.find(item => item.key === (approvedKey || offered)) ||
+              choices.find(item => !skipped.has(item.key));
+            if (!choice) {
+              clearOffer();
+              return;
+            }
+            const { group: first, selected, key } = choice;
+            if (approvedKey !== key) {
+              showOffer(key, selected, payload);
+              return;
+            }
+            attempts.splice(0, attempts.length, { ...first, seats: selected });
+          }
+
+          const redirect = Boolean(approvedKey && pay.checked);
           for (const group of attempts) {
             const capturedNow = [];
             const candidates = group.seats.filter(seat => !rejected.has(String(seat.seatId)));
             if (candidates.length < count) continue;
 
-            const permitted = () => alive() && getTicketCount() === count &&
+            const permitted = () => alive() && (!ask.checked || approvedKey) &&
+              getTicketCount() === count &&
               (!group.split || allowSplit());
             for (const seat of candidates.slice(0, 20)) {
               if (!permitted() || capturedNow.length === count) break;
@@ -1634,7 +1909,8 @@
               await finish(
                 capturedNow,
                 targetShowId,
-                selectedShow
+                selectedShow,
+                redirect
               );
 
               resolve();
@@ -1646,6 +1922,10 @@
               await releaseSeats(capturedNow.filter(seat => held.includes(seat)));
               if (held.length) return;
             }
+          }
+          if (approvedKey && alive()) {
+            skipped.add(approvedKey);
+            log('Не удалось забронировать всю группу. Продолжаю поиск.');
           }
         } catch (error) {
           lastProblem = error.message;
@@ -1896,6 +2176,7 @@
 
   countSelect.addEventListener('change', () => {
     const count = Number(countSelect.value);
+    showPeople();
     splitOption.hidden = count === 1;
     saveSettings({
       ticketCount: count,
@@ -1933,7 +2214,7 @@
       ticketCount: getTicketCount(),
     });
 
-    setTimeout(start, 300);
+    timer = setTimeout(start, 300);
   } else if (bookingConfirmed) {
     log(
       '✅ Билеты забронированы. Проверьте места и завершите покупку.',
