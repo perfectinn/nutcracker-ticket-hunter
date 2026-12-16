@@ -10,6 +10,8 @@ Userscript для Tampermonkey и Violentmonkey, который ожидает �
 
 **[⬇️ Установить скрипт](https://raw.githubusercontent.com/perfectinn/nutcracker-ticket-hunter/main/nutcracker-ticket-hunter.user.js)**
 
+Смотрите также [Ловец билетов на спектакли МХТ имени Чехова](https://github.com/perfectinn/mxat-ticket-hunter).
+
 ![Панель ловца билетов с выбором трёх мест рядом и переключателем «Разрешить места врозь»](docs/panel.png)
 
 ![Предложение забронировать найденные места](docs/alert.png)
